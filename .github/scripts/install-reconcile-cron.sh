@@ -8,7 +8,11 @@
 # Cron của user (không cần sudo; VPS_USER đã ở docker group để chạy docker).
 set -euo pipefail
 
-TICK="$HOME/reconcile-tick.sh"
+# Mọi thứ của dự án nằm trong /opt/domaindata (quy ước VPS: dự án chỉ ở /opt/<tên>).
+APP_DIR="/opt/domaindata"
+TICK="$APP_DIR/scripts/reconcile-tick.sh"
+LOG_DIR="$APP_DIR/logs"
+mkdir -p "$APP_DIR/scripts" "$LOG_DIR"
 
 cat > "$TICK" <<'OUTER_EOF'
 #!/usr/bin/env bash
@@ -40,9 +44,29 @@ chmod +x "$TICK"
 EXISTING="$(crontab -l 2>/dev/null || true)"
 FILTERED="$(printf '%s\n' "$EXISTING" | grep -v 'reconcile-tick.sh' || true)"
 { printf '%s\n' "$FILTERED"
-  echo "*/20 * * * * $TICK >> $HOME/reconcile-tick.log 2>&1"
-  echo "5,10,15,25,30,35,45,50,55 * * * * $TICK wayback >> $HOME/reconcile-tick-wayback.log 2>&1"
+  echo "*/20 * * * * $TICK >> $LOG_DIR/reconcile-tick.log 2>&1"
+  echo "5,10,15,25,30,35,45,50,55 * * * * $TICK wayback >> $LOG_DIR/reconcile-tick-wayback.log 2>&1"
 } | crontab -
+
+# Bản cũ nằm trong $HOME: chuyển log sang $LOG_DIR rồi xoá script cũ.
+for f in reconcile-tick.log reconcile-tick-wayback.log; do
+  if [ -f "$HOME/$f" ]; then cat "$HOME/$f" >> "$LOG_DIR/$f" && rm -f "$HOME/$f"; fi
+done
+rm -f "$HOME/reconcile-tick.sh"
+
+# Log tự xoay vòng, giữ 4 bản (cần root; bỏ qua nếu không ghi được).
+if [ -w /etc/logrotate.d ]; then
+  cat > /etc/logrotate.d/domaindata-reconcile <<ROT
+$LOG_DIR/reconcile-tick*.log {
+    weekly
+    rotate 4
+    compress
+    missingok
+    notifempty
+    copytruncate
+}
+ROT
+fi
 
 echo "=== crontab đã cài ==="
 crontab -l | grep 'reconcile-tick.sh' || { echo "ERROR: cron chưa vào"; exit 1; }
