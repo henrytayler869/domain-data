@@ -92,8 +92,8 @@ Vào trang API của **mỗi** tài khoản Gname → thêm IP VPS hiện tại 
 ```bash
 ssh root@177.5.66.86
 crontab -l | grep reconcile          # phải có 2 dòng (*/20 và 5,10,15,…)
-tail -n 5 /root/reconcile-tick.log   # tick đầy đủ
-tail -n 5 /root/reconcile-tick-wayback.log
+tail -n 5 /opt/domaindata/logs/reconcile-tick.log   # tick đầy đủ
+tail -n 5 /opt/domaindata/logs/reconcile-tick-wayback.log
 cd /opt/n8n && docker compose ps     # container dashboard phải Up
 ```
 Cài lại cron: chạy `.github/scripts/install-reconcile-cron.sh` trên VPS (`ssh root@177.5.66.86 'bash -s' < .github/scripts/install-reconcile-cron.sh`).
@@ -120,6 +120,6 @@ Deploy = push vào `dashboard/**` trên `main` → GitHub Actions `deploy.yml` b
 | Dashboard | https://domaindata.project896.com (Cloudflare → VPS) |
 | VPS | `177.5.66.86` (Singapore, Ubuntu 22.04, 4 core / 8 GB) |
 | Thư mục | `/opt/n8n` (compose: dashboard, n8n, caddy) · `/opt/domaindata/db` (Postgres + PostgREST + proxy) |
-| Cron | `/root/reconcile-tick.sh` (log `/root/reconcile-tick*.log`) |
+| Cron | `/opt/domaindata/scripts/reconcile-tick.sh` (log `/opt/domaindata/logs/reconcile-tick*.log`) |
 | Wayback actor | Apify `welcomed_sunshine~wayback-machine-actor` (source chỉ có trên Apify) |
 | Mọi key/token | Lưu trong DB (bảng `app_settings`), nhập qua trang **Cài đặt** |
