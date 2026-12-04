@@ -5,7 +5,7 @@
 # Tick gọi /api/n8n/wayback-dispatch TỪ BÊN TRONG container dashboard:
 #   - dùng N8N_API_TOKEN + PORT sẵn có trong container (không cần biết/không lộ token)
 #   - hit http://127.0.0.1 → bỏ qua Cloudflare hoàn toàn
-# Cron của user (không cần sudo; VPS_USER đã ở docker group để chạy docker).
+# Chạy bằng root qua lệnh "reconcile-cron" của /usr/local/sbin/domaindata-deploy.
 set -euo pipefail
 
 # Mọi thứ của dự án nằm trong /opt/domaindata (quy ước VPS: dự án chỉ ở /opt/<tên>).

@@ -1,9 +1,9 @@
 name: Install reconciler heartbeat (VPS cron)
 
-# Chạy TAY (workflow_dispatch) 1 lần để cài native VPS cron gọi reconciler tick
-# mỗi 20'. Tái dùng đúng SSH secrets của deploy.yml — không cần secret mới, không
-# đụng token. Cài xong, nhịp tim do crond của VPS lo (không phụ thuộc scheduler
-# của GitHub). Chạy lại workflow này an toàn (script idempotent).
+# Chạy TAY (workflow_dispatch) để cài native VPS cron gọi reconciler tick mỗi 20'.
+# Cài xong, nhịp tim do crond của VPS lo (không phụ thuộc scheduler của GitHub).
+# Chạy lại an toàn (script idempotent). VPS chạy .github/scripts/install-reconcile-cron.sh
+# của main; khoá chỉ chạy được /usr/local/sbin/domaindata-deploy, lệnh "reconcile-cron".
 on:
   workflow_dispatch:
 
@@ -11,20 +11,22 @@ concurrency:
   group: reconcile-heartbeat-install
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   install:
     runs-on: ubuntu-latest
+    environment: production
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup SSH
-        run: |
-          mkdir -p ~/.ssh
-          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_deploy
-          chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
-
       - name: Install reconciler cron on VPS
+        env:
+          SSH_KEY: ${{ secrets.VPS_DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          HOST: ${{ secrets.VPS_HOST }}
         run: |
-          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no -o ServerAliveInterval=30 \
-            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" bash -s < .github/scripts/install-reconcile-cron.sh
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 "root@$HOST" reconcile-cron
