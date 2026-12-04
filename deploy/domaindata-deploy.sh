@@ -18,7 +18,7 @@ EXCLUDES=(.git node_modules .next .env.local '*.log' '*.bak*')
 set -euo pipefail
 export PATH="/usr/local/bin:/usr/bin:/bin"
 MIRROR="$APP/.deploy.git"
-COMPOSE=/opt/n8n/docker-compose.yml
+COMPOSE=/opt/domaindata/dashboard/docker-compose.yml
 
 exec 9>"/var/lock/$NAME-deploy.lock"
 flock -w 600 9

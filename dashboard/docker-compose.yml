@@ -1,0 +1,25 @@
+# Dashboard DomainData trên VPS (/opt/domaindata/dashboard).
+# Caddy ở /opt/gateway tìm "dashboard" qua mạng Docker "web"; dashboard gọi
+# domaindata-proxy (stack DB ở /opt/domaindata/db) cũng qua mạng đó.
+# Cần .env.local trong thư mục này (không nằm trong git).
+# Chạy: docker compose up -d (trong /opt/domaindata/dashboard). Deploy: /usr/local/sbin/domaindata-deploy.
+name: domaindata-dashboard
+
+services:
+  dashboard:
+    image: domaindata-dashboard:latest
+    build:
+      context: .
+    restart: unless-stopped
+    expose:
+      - 3000
+    env_file:
+      - .env.local
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+    networks: [web]
+
+networks:
+  web:
+    external: true
