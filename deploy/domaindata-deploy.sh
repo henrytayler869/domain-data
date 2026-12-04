@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Deploy dashboard DomainData trên VPS. Cài ở /usr/local/sbin/domaindata-deploy.
+# Lệnh: deploy (mặc định) | db-expose | reconcile-cron (xem bên dưới).
 #
 # GitHub Actions gọi script này qua một khoá SSH chỉ được chạy đúng lệnh này (forced
 # command), không mở được shell. VPS tự kéo main bằng deploy key chỉ đọc, chép thư mục
@@ -27,6 +28,32 @@ flock -w 600 9
 git --git-dir="$MIRROR" fetch --quiet origin +refs/heads/main:refs/heads/main
 NEW=$(git --git-dir="$MIRROR" rev-parse main)
 PREV=$(cat "$APP/.deployed" 2>/dev/null || true)
+
+# Khoá của GitHub chỉ được chạy script này; lệnh nó gửi chọn một trong vài việc cố định.
+case "${SSH_ORIGINAL_COMMAND:-deploy}" in
+  deploy) ;;
+  db-expose)
+    # Chép migration/ của main vào /opt/domaindata/db rồi chạy lại proxy ở 127.0.0.1:8088.
+    tmp=$(mktemp -d)
+    git --git-dir="$MIRROR" archive main migration | tar -x -C "$tmp"
+    rsync -a "$tmp/migration/" /opt/domaindata/db/
+    rm -rf "$tmp"
+    cd /opt/domaindata/db
+    docker compose --env-file .env -f docker-compose.yml up -d proxy
+    echo "===== port binding (mong đợi 127.0.0.1:8088) ====="
+    docker ps --filter name=domaindata-proxy --format '{{.Names}}  {{.Ports}}'
+    echo "===== self-test qua localhost:8088 (không in JWT) ====="
+    set +x; . ./.env
+    code=$(docker run --rm --network host curlimages/curl:latest -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $DD_SERVICE_ROLE_JWT" "http://127.0.0.1:8088/rest/v1/domain_inventory?select=domain&limit=1" || echo "fail")
+    echo "HTTP $code"
+    echo "DONE."
+    exit 0 ;;
+  reconcile-cron)
+    # Cài (lại) cron reconciler bằng script của main; chạy lại an toàn.
+    git --git-dir="$MIRROR" show main:.github/scripts/install-reconcile-cron.sh | bash -s
+    exit 0 ;;
+  *) echo "Lệnh không hợp lệ: $SSH_ORIGINAL_COMMAND (chỉ có: deploy, db-expose, reconcile-cron)"; exit 2 ;;
+esac
 echo "==> main ở $(git --git-dir="$MIRROR" log -1 --format='%h %s' main)${PREV:+ (đang chạy ${PREV:0:7})}"
 
 # Chép mã của một commit vào thư mục chạy, giống rsync --delete trước đây.
