@@ -20,7 +20,7 @@ set -euo pipefail
 export PATH="/usr/local/bin:/usr/bin:/bin:$PATH"
 # Tham số 1 = "wayback" → tick NHẸ (chỉ sweep + nạp slot Wayback); bỏ trống → tick đầy đủ.
 QS=""; [ "${1:-}" = "wayback" ] && QS="?only=wayback"
-CID="$(cd /opt/n8n && docker compose ps -q dashboard)"
+CID="$(docker compose -f /opt/domaindata/dashboard/docker-compose.yml ps -q dashboard)"
 [ -n "$CID" ] || { echo "$(date -Is) ERROR: dashboard container not found"; exit 1; }
 docker exec -i -e TICK_QS="$QS" "$CID" node <<'NODE'
 const port = process.env.PORT || 3000;

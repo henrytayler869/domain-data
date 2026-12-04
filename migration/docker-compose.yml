@@ -1,5 +1,5 @@
-# Stack DB tự host cho DomainData — thay Supabase cloud. Cô lập, join network
-# n8n_default (external) để container dashboard thấy được. KHÔNG đụng compose /opt/n8n.
+# Stack DB tự host cho DomainData — thay Supabase cloud. Chạy ở /opt/domaindata/db, join
+# mạng Docker "web" (external) để dashboard (/opt/domaindata/dashboard) thấy domaindata-proxy.
 name: domaindata
 
 services:
@@ -12,7 +12,7 @@ services:
       POSTGRES_DB: domaindata
     volumes:
       - dd_pgdata:/var/lib/postgresql/data
-    networks: [n8n_default]
+    networks: [web]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d domaindata"]
       interval: 5s
@@ -32,7 +32,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    networks: [n8n_default]
+    networks: [web]
 
   proxy:
     image: caddy:2-alpine
@@ -44,11 +44,11 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
     depends_on: [postgrest]
-    networks: [n8n_default]
+    networks: [web]
 
 volumes:
   dd_pgdata:
 
 networks:
-  n8n_default:
+  web:
     external: true
