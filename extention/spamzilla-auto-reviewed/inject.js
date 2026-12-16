@@ -51,6 +51,8 @@
     var domains = (payload && payload.domains) || [];
     // ID filter co san can GHI DE (che do "Cap nhat"). Rong = tao filter moi.
     var selectedFilter = (payload && payload.selectedFilter != null) ? String(payload.selectedFilter) : "";
+    // Ahrefs DR "tu" (vd 6 = DR > 5). Rong = khong dat.
+    var drMin = (payload && payload.drMin != null && payload.drMin !== "") ? String(payload.drMin) : "";
 
     function reply(obj) {
       obj.id = id;
@@ -85,6 +87,8 @@
       $('[name="Filter[sz_age_to]"]').val("");      //           Max trong
       $('[name="Filter[remove_reviewed]"]').prop("checked", true);   // Remove Reviewed: tick
       $('[name="Filter[include_domains]"]').val(domains.join(", "));  // Include Domains (<=20)
+      $('[name="Filter[ahrefs_dr_from]"]').val(drMin);   // Ahrefs DR: Min (vd 6 = DR > 5)
+      $('[name="Filter[ahrefs_dr_to]"]').val("");        //            Max trong
 
       // Domain Source: chi tick 'Expired Domains - Register Now!' + 'Pending Delete', bo het con lai.
       $('[name="Filter[domain_sources][]"]').prop("checked", false);
@@ -127,6 +131,61 @@
     } catch (err) {
       reply({ ok: false, error: true, msg: String((err && err.message) || err) });
     }
+  });
+
+  // ---- Sua mot vai o cua 1 Saved Filter CO SAN, giu nguyen moi thiet lap khac ----
+  // Nap cau hinh da luu (GET /filter/load/?id=) -> doi gia tri cac o trong payload.set ->
+  // luu de (POST /filter/save/ voi selectedFilter = id). Giu ten, co mac dinh, co gui email.
+  // Payload: { id, filterId, name, isDefault, sendEmail, set:{ "Filter[...]": "gia tri" }, onlyIfLower }
+  // onlyIfLower: chi sua o "*_from" khi gia tri hien tai rong hoac NHO hon gia tri moi (khong ha nguong).
+  window.addEventListener("SZ_PATCH_FILTER", function (e) {
+    var p;
+    try { p = JSON.parse(e && e.detail); } catch (err) { return; }
+    function reply(obj) {
+      obj.id = p.id;
+      window.dispatchEvent(new CustomEvent("SZ_PATCH_FILTER_RESULT", { detail: JSON.stringify(obj) }));
+    }
+    var $ = window.jQuery || window.$;
+    if (!$) { reply({ ok: false, msg: "Trang chua nap jQuery." }); return; }
+
+    $.ajax({ url: "/filter/load/", type: "GET", data: { id: p.filterId }, dataType: "json" })
+      .done(function (res) {
+        var arr;
+        try { arr = typeof res.data === "string" ? JSON.parse(res.data) : res.data; } catch (err) { arr = null; }
+        if (!res || res.error || !Array.isArray(arr)) { reply({ ok: false, msg: "Khong nap duoc filter (load loi)." }); return; }
+
+        var changed = 0, kept = [];
+        Object.keys(p.set || {}).forEach(function (field) {
+          var val = String(p.set[field]);
+          var hits = arr.filter(function (x) { return x && x.name === field; });
+          if (!hits.length) { arr.push({ name: field, value: val }); changed++; return; }
+          hits.forEach(function (x) {
+            var cur = String(x.value == null ? "" : x.value).trim();
+            if (p.onlyIfLower && cur !== "" && val !== "" && !isNaN(+cur) && +cur >= +val) { kept.push(field + "=" + cur); return; }
+            if (cur !== val) { x.value = val; changed++; }
+          });
+        });
+        if (!changed) { reply({ ok: true, skipped: true, msg: kept.length ? "da co " + kept.join(", ") : "khong doi" }); return; }
+
+        var params = {
+          name: p.name,
+          isDefault: p.isDefault ? 1 : 0,
+          sendEmail: p.sendEmail ? 1 : 0,
+          selectedFilter: String(p.filterId),
+          data: JSON.stringify(arr)
+        };
+        var tokenMeta = document.querySelector('meta[name="csrf-token"]');
+        var paramMeta = document.querySelector('meta[name="csrf-param"]');
+        if (tokenMeta && paramMeta) params[paramMeta.getAttribute("content")] = tokenMeta.getAttribute("content");
+
+        $.ajax({ url: "/filter/save/", type: "POST", data: params })
+          .done(function (r2) {
+            if (r2 && r2.error) reply({ ok: false, msg: r2.msg || "Server bao loi khi luu." });
+            else reply({ ok: true, changed: changed });
+          })
+          .fail(function (xhr) { reply({ ok: false, msg: "Luu loi HTTP " + (xhr && xhr.status) }); });
+      })
+      .fail(function (xhr) { reply({ ok: false, msg: "Load loi HTTP " + (xhr && xhr.status) }); });
   });
 
   // ---- (2) Dem request dang bay -> bao "mang ranh" ----

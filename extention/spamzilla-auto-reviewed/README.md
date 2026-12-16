@@ -118,6 +118,20 @@ tạo mới thay vì ghi đè) thì **dừng ngay** và báo trong log, để kh
 
 Filter có sẵn **thừa** (nhiều hơn số batch CSV) được **giữ nguyên** và liệt kê trong log — xoá tay nếu không cần.
 
+## 🆕 Ahrefs DR tối thiểu (v1.6)
+
+Ô **"Ahrefs DR từ"** (mặc định `6` = **DR > 5**) trong mục **"▸ Tạo Filter từ CSV"**:
+
+- **Tạo / Cập nhật filter từ CSV**: mỗi filter được set thêm **Ahrefs DR Min = giá trị ô này**, Max để trống.
+  Để trống ô = không đặt DR.
+- **🔧 Áp DR cho filter có sẵn**: với **từng filter đã lưu** (lọc bằng ô *"tên chứa"*, để trống = tất cả),
+  extension nạp cấu hình đã lưu (`GET /filter/load/?id=`), **chỉ sửa ô Ahrefs DR từ**, rồi lưu đè
+  (`POST /filter/save/` với ID filter). **Giữ nguyên** tên, Include Domains, Source, SZ Score/Age…, cờ
+  *mặc định* và *gửi email*. Filter đã có DR từ ≥ ngưỡng thì **bỏ qua** (không hạ ngưỡng).
+  Có hộp xác nhận liệt kê filter, và kiểm tra an toàn sau lần lưu đầu như chế độ Cập nhật.
+
+> Ô DR của SpamZilla nhận số nguyên và "từ" tính cả giá trị đó (≥), nên **DR > 5 ⇔ nhập 6**.
+
 ## Logic xử lý (v1.3 — hợp với filter loại trừ reviewed)
 
 Filter SpamZilla thường bật **loại trừ domain đã reviewed**. Nếu đi **tiến lên từng trang**,

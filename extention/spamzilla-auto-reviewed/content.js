@@ -446,11 +446,12 @@
   // Tra ve [{ id, name }] (dedupe theo id), giu thu tu xuat hien.
   function readFiltersFrom(doc) {
     const out = [], seen = new Set();
-    const push = (id, name) => {
+    const push = (id, rawName) => {
       id = String(id == null ? "" : id).trim();
-      name = normName(name);
+      const raw = String(rawName == null ? "" : rawName).trim();
+      const name = normName(raw);
       if (!id || !name || seen.has(id)) return;
-      seen.add(id); out.push({ id, name });
+      seen.add(id); out.push({ id, name, raw });
     };
     doc.querySelectorAll('select[name="user_filters"] option').forEach(o => push(o.value, o.textContent));
     doc.querySelectorAll('select[name="quick-filters"] option').forEach(o => push(o.value, o.textContent));
@@ -585,6 +586,14 @@
     return parts;
   }
 
+  // Ahrefs DR "tu" lay tu o "Ahrefs DR tu" (rong = khong dat). Mac dinh 6 = DR > 5.
+  function getDrMin() {
+    const v = elFmDrMin ? String(elFmDrMin.value).trim() : "";
+    if (v === "") return "";
+    const n = parseInt(v, 10);
+    return isNaN(n) || n < 0 ? "" : String(n);
+  }
+
   // Nho inject.js (MAIN world) dat field + luu 1 filter. Tra ve { ok, msg }.
   function saveFilterViaPage(id, name, domains, selectedFilter) {
     return new Promise((resolve) => {
@@ -603,7 +612,7 @@
       const timer = setTimeout(() => done({ ok: false, error: true, msg: "Timeout cho phan hoi tu trang." }), 20000);
       window.addEventListener("SZ_SAVE_FILTER_RESULT", onResult);
       window.dispatchEvent(new CustomEvent("SZ_SAVE_FILTER", {
-        detail: JSON.stringify({ id, name, domains, selectedFilter: selectedFilter || "" })
+        detail: JSON.stringify({ id, name, domains, selectedFilter: selectedFilter || "", drMin: getDrMin() })
       }));
     });
   }
@@ -721,6 +730,111 @@
     }
   }
 
+  // Nho inject.js nap 1 filter co san, sua vai o, luu de. Tra ve { ok, skipped?, msg }.
+  function patchFilterViaPage(id, target, set, flags) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (d) => {
+        if (settled) return; settled = true;
+        window.removeEventListener("SZ_PATCH_FILTER_RESULT", onResult);
+        clearTimeout(timer); resolve(d);
+      };
+      const onResult = (e) => {
+        let d; try { d = JSON.parse(e.detail); } catch (err) { return; }
+        if (d && d.id === id) done(d);
+      };
+      const timer = setTimeout(() => done({ ok: false, msg: "Timeout cho phan hoi tu trang." }), 25000);
+      window.addEventListener("SZ_PATCH_FILTER_RESULT", onResult);
+      window.dispatchEvent(new CustomEvent("SZ_PATCH_FILTER", { detail: JSON.stringify({
+        id, filterId: target.id, name: target.raw || target.name,
+        isDefault: !!flags.isDefault, sendEmail: !!flags.sendEmail, set, onlyIfLower: true
+      }) }));
+    });
+  }
+
+  // Co "mac dinh" / "gui email" hien tai cua tung filter (bang trong modal Load) -> giu nguyen khi luu de.
+  function filterFlags(filterId) {
+    const tr = qs('#load-filter-modal tr[data-id="' + filterId + '"]');
+    return {
+      isDefault: !!(tr && tr.querySelector('input[name="filter_is_default"]:checked')),
+      sendEmail: !!(tr && tr.querySelector('input[name="filter_send_email"]:checked'))
+    };
+  }
+
+  // Ap Ahrefs DR "tu" cho MOI filter co san (loc theo ten chua). Chi sua o DR, giu nguyen
+  // Include Domains / Source / moi thiet lap khac. Filter da co DR tu >= nguong thi bo qua.
+  async function runPatchDr() {
+    if (fmState.running || state.running) return;
+    const drMin = getDrMin();
+    if (drMin === "") { setStatus("Nhap 'Ahrefs DR tu' truoc (vd 6 = DR > 5).", "warn"); return; }
+    const kw = normName(elFmPatchMatch ? elFmPatchMatch.value : "").toLowerCase();
+    const list = getExistingFilters().filter(x => !kw || x.name.toLowerCase().includes(kw));
+    if (!list.length) { setStatus("Khong co filter nao khop. Reload trang roi thu lai.", "warn"); return; }
+
+    const names = list.map(x => "  - " + x.name);
+    if (!confirm("Dat Ahrefs DR tu = " + drMin + " cho " + list.length + " filter" +
+                 (kw ? " (ten chua '" + kw + "')" : " (TAT CA)") + ".\n" +
+                 "Chi sua o DR; filter da co DR tu >= " + drMin + " se bo qua.\n" +
+                 names.slice(0, 20).join("\n") + (names.length > 20 ? "\n  … +" + (names.length - 20) + " filter" : "") +
+                 "\n\nTiep tuc?")) { setStatus("Da huy.", "warn"); return; }
+
+    fmState.running = true;
+    fmState.done = 0; fmState.total = list.length;
+    let ok = 0, skip = 0, fail = 0;
+    if (elFmLog) elFmLog.textContent = "";
+    setAuto(true);
+    fmRefreshUI();
+    const knownIds = new Set(getExistingFilters().map(x => x.id));
+    let verified = false;
+    const set = { "Filter[ahrefs_dr_from]": drMin };
+
+    try {
+      for (let i = 0; i < list.length; i++) {
+        if (!fmState.running) { setStatus("Da dung.", "warn"); break; }
+        const t = list[i];
+        setStatus("DR " + (i + 1) + "/" + list.length + ": " + t.name + "...", "run");
+        let res = await patchFilterViaPage("pd_" + Date.now() + "_" + i, t, set, filterFlags(t.id));
+        if (!res.ok && fmState.running) {
+          await sleep(1000);
+          res = await patchFilterViaPage("pd_" + Date.now() + "_r" + i, t, set, filterFlags(t.id));
+        }
+        fmState.done += 1;
+        if (res.ok && res.skipped) { skip += 1; fmLog("⏭ " + t.name + " — " + res.msg); }
+        else if (res.ok) ok += 1;
+        else { fail += 1; fmLog("✗ " + t.name + " — " + (res.msg || "loi")); }
+        fmRefreshUI();
+
+        // An toan: sau lan luu de dau tien, kiem tra server khong sinh filter moi.
+        if (res.ok && !res.skipped && !verified) {
+          verified = true;
+          const ids = await fetchServerFilterIds();
+          if (ids) {
+            const extra = Array.from(ids).filter(x => !knownIds.has(x));
+            if (extra.length) {
+              fmLog("⚠ Server tao filter MOI (ID " + extra.join(", ") + ") thay vi ghi de '" + t.name + "'. Da dung.");
+              setStatus("DUNG: luu de khong hoat dong (server tao filter moi). Xem log.", "warn");
+              fmState.running = false;
+              break;
+            }
+            fmLog("✓ Luu de OK (khong sinh filter moi) — chay tiep.");
+          }
+        }
+        await sleep(Math.max(200, fmState.delay));
+      }
+      if (fmState.running) {
+        setStatus("Xong DR >= " + drMin + ": " + ok + " cap nhat, " + skip + " bo qua (da co), " + fail +
+                  " loi / " + list.length + ". Reload trang de thay thay doi.", fail ? "warn" : "done");
+      }
+    } catch (err) {
+      console.error("[SZ PatchDR]", err);
+      setStatus("Loi: " + ((err && err.message) || err), "warn");
+    } finally {
+      fmState.running = false;
+      setAuto(false);
+      fmRefreshUI();
+    }
+  }
+
   function fmLog(msg) {
     if (!elFmLog) return;
     const line = document.createElement("div");
@@ -776,7 +890,8 @@
     if (elFmPrefix) elFmPrefix.disabled = busy;
     if (elFmTpl) elFmTpl.disabled = busy;
     if (elFmDelay) elFmDelay.disabled = busy;
-    [elFmMode, elFmMatch, elFmCreateExtra, elFmLimit, elFmSkipDup].forEach(el => { if (el) el.disabled = busy; });
+    [elFmMode, elFmMatch, elFmCreateExtra, elFmLimit, elFmSkipDup, elFmDrMin, elFmPatchMatch].forEach(el => { if (el) el.disabled = busy; });
+    if (elFmPatch) elFmPatch.disabled = busy;
     const upd = elFmMode && elFmMode.value !== "create";
     if (fmState.running) {
       elFmRun.textContent = "▶ Dang chay " + fmState.done + "/" + (fmState.total || fmState.filters.length) + "…";
@@ -788,7 +903,7 @@
   // ---------- GIAO DIEN (panel noi) ----------
   let elPanel, elStatus, elStart, elStop, elDelay, elMax, elCount, elCollected;
   let elFmFile, elFmPrefix, elFmTpl, elFmDelay, elFmInfo, elFmRun, elFmStop, elFmLog, elFmBody, elFmToggle, elFmSkipDup;
-  let elFmMode, elFmMatch, elFmCreateExtra, elFmLimit;
+  let elFmMode, elFmMatch, elFmCreateExtra, elFmLimit, elFmDrMin, elFmPatch, elFmPatchMatch;
 
   function buildUI() {
     elPanel = document.createElement("div");
@@ -845,6 +960,11 @@
             </label>
           </div>
           <div class="sz-row sz-cfg">
+            <label>Ahrefs DR tu (6 = DR &gt; 5, trong = bo qua)
+              <input id="sz-fm-drmin" type="number" min="0" step="1" value="6">
+            </label>
+          </div>
+          <div class="sz-row sz-cfg">
             <label>Che do
               <select id="sz-fm-mode">
                 <option value="create">Tao moi (bo qua trung ten)</option>
@@ -873,6 +993,15 @@
           <div class="sz-row">
             <button id="sz-fm-run" class="sz-btn sz-go" disabled>▶ Tao &amp; Luu filter</button>
             <button id="sz-fm-stop" class="sz-btn sz-stop" disabled>■ Dung</button>
+          </div>
+          <div class="sz-sep"></div>
+          <div class="sz-row sz-cfg">
+            <label>Ap DR cho filter CO SAN — ten chua (trong = tat ca)
+              <input id="sz-fm-patchmatch" type="text" placeholder="vd: Batch">
+            </label>
+          </div>
+          <div class="sz-row">
+            <button id="sz-fm-patch" class="sz-btn sz-all">🔧 Ap DR cho filter co san</button>
           </div>
           <div id="sz-fm-log" class="sz-fm-log"></div>
         </div>
@@ -998,6 +1127,9 @@
     elFmMatch   = qs("#sz-fm-match");
     elFmCreateExtra = qs("#sz-fm-createextra");
     elFmLimit   = qs("#sz-fm-limit");
+    elFmDrMin   = qs("#sz-fm-drmin");
+    elFmPatch   = qs("#sz-fm-patch");
+    elFmPatchMatch = qs("#sz-fm-patchmatch");
 
     elFmToggle.addEventListener("click", () => {
       const open = elPanel.classList.toggle("sz-fm-open");
@@ -1030,6 +1162,10 @@
       runFilterMaker();
     });
     elFmStop.addEventListener("click", () => { fmState.running = false; });
+    elFmPatch.addEventListener("click", () => {
+      fmState.delay = Math.max(200, parseInt(elFmDelay.value, 10) || 800);
+      runPatchDr();
+    });
 
     loadCollected();   // khoi phuc bo nho domain da gom
   }
