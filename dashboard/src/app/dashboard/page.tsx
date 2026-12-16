@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   PieChart,
   Boxes,
-  ShoppingCart,
   TrendingUp,
   Wallet,
   DollarSign,
@@ -14,9 +13,6 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { InventoryEntry } from "@/lib/inventory-db";
 import type { Withdrawal } from "@/lib/withdrawal-db";
-import type { Partner } from "@/lib/os-partners-db";
-import type { Order, OrderCurrency } from "@/lib/os-orders-db";
-import type { OsWithdrawal } from "@/lib/os-withdrawal-db";
 
 type DateRangePreset = "today" | "7d" | "30d" | "thisMonth" | "lastMonth" | "thisYear" | "all" | "custom";
 
@@ -38,11 +34,6 @@ export default function DashboardPage() {
   const [inventory, setInventory] = useState<InventoryEntry[]>([]);
   const [dcWithdrawals, setDcWithdrawals] = useState<Withdrawal[]>([]);
 
-  // OS Service
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [partners, setPartners] = useState<Partner[]>([]);
-  const [osWithdrawals, setOsWithdrawals] = useState<OsWithdrawal[]>([]);
-
   // Date range
   const [datePreset, setDatePreset] = useState<DateRangePreset>("all");
   const [dateStart, setDateStart] = useState<string>("");
@@ -51,21 +42,13 @@ export default function DashboardPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [invRes, dcWRes, oRes, pRes, osWRes] = await Promise.all([
+      const [invRes, dcWRes] = await Promise.all([
         fetch("/api/inventory"),
         fetch("/api/withdrawals"),
-        fetch("/api/os-orders"),
-        fetch("/api/os-partners"),
-        fetch("/api/os-withdrawals"),
       ]);
-      const [inv, dcW, o, p, osW] = await Promise.all([
-        invRes.json(), dcWRes.json(), oRes.json(), pRes.json(), osWRes.json(),
-      ]);
+      const [inv, dcW] = await Promise.all([invRes.json(), dcWRes.json()]);
       setInventory(Array.isArray(inv) ? inv : []);
       setDcWithdrawals(Array.isArray(dcW) ? dcW : []);
-      setOrders(Array.isArray(o) ? o : []);
-      setPartners(Array.isArray(p) ? p : []);
-      setOsWithdrawals(Array.isArray(osW) ? osW : []);
     } catch { /* ignore */ }
     setLoading(false);
   }, []);
@@ -159,50 +142,6 @@ export default function DashboardPage() {
     };
   }, [inventory, dcWithdrawals, inRange]);
 
-  // ─── OS Service metrics ─────────────────────────────────────────────────────
-  const partnerById = useMemo(() => {
-    const m = new Map<string, Partner>();
-    for (const p of partners) m.set(p.id, p);
-    return m;
-  }, [partners]);
-
-  const osStats = useMemo(() => {
-    const ordersInRange = orders.filter((o) => inRange(o.createdAt));
-    const wInRange = osWithdrawals.filter((w) => inRange(w.withdrawnAt));
-
-    // Effective revenue (auto = price × partner.discount%)
-    const effectiveRevenue = (o: Order): number => {
-      const partner = o.partnerId ? partnerById.get(o.partnerId) : null;
-      return partner ? +((o.price * partner.discountPercent) / 100).toFixed(2) : o.revenue;
-    };
-
-    // Aggregate by currency
-    const byCurrency: Record<string, { price: number; revenue: number; withdrawn: number; remaining: number }> = {};
-    for (const o of ordersInRange) {
-      if (!byCurrency[o.currency]) byCurrency[o.currency] = { price: 0, revenue: 0, withdrawn: 0, remaining: 0 };
-      byCurrency[o.currency].price += o.price;
-      byCurrency[o.currency].revenue += effectiveRevenue(o);
-    }
-    for (const w of wInRange) {
-      const cur = w.currency.toUpperCase();
-      if (!byCurrency[cur]) byCurrency[cur] = { price: 0, revenue: 0, withdrawn: 0, remaining: 0 };
-      byCurrency[cur].withdrawn += w.amount;
-    }
-    for (const cur of Object.keys(byCurrency)) {
-      byCurrency[cur].remaining = byCurrency[cur].revenue - byCurrency[cur].withdrawn;
-    }
-    return {
-      ordersCount: ordersInRange.length,
-      withdrawalsCount: wInRange.length,
-      byCurrency,
-    };
-  }, [orders, osWithdrawals, partnerById, inRange]);
-
-  const osCurrencies = useMemo(
-    () => Object.entries(osStats.byCurrency) as [OrderCurrency, { price: number; revenue: number; withdrawn: number; remaining: number }][],
-    [osStats]
-  );
-
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
@@ -221,7 +160,7 @@ export default function DashboardPage() {
             Tổng quan
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Doanh thu, lợi nhuận & dòng tiền — tổng hợp Domain Catcher + OS Service.
+            Doanh thu, lợi nhuận & dòng tiền — Domain Catcher.
           </p>
         </div>
       </div>
@@ -359,96 +298,19 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* ─── OS Service section ───────────────────────────────────────────── */}
-      <div className="rounded-xl border bg-card shadow-sm">
-        <div className="px-6 py-4 border-b bg-muted/20">
-          <div className="flex items-center gap-2">
-            <ShoppingCart className="h-5 w-5 text-primary" />
-            <h2 className="text-base font-semibold">OS Service</h2>
-            <span className="text-xs text-muted-foreground ml-1">
-              · {osStats.ordersCount} đơn · {osStats.withdrawalsCount} lần rút
-            </span>
-          </div>
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 p-4">
-          <StatCard
-            label="Tổng đơn"
-            value={osStats.ordersCount.toLocaleString("en-US")}
-          />
-          <StatCard
-            label="Tổng giá trị"
-            value={
-              osCurrencies.length === 0 ? "—"
-                : osCurrencies.map(([cur, t]) => (
-                  <p key={cur} className="text-base font-bold leading-snug">{formatMoneyByCurrency(t.price, cur)}</p>
-                ))
-            }
-            small
-            multi={osCurrencies.length > 0}
-          />
-          <StatCard
-            label="Doanh thu"
-            value={
-              osCurrencies.length === 0 ? "—"
-                : osCurrencies.map(([cur, t]) => (
-                  <p key={cur} className="text-base font-bold leading-snug text-emerald-600 dark:text-emerald-400">
-                    {formatMoneyByCurrency(t.revenue, cur)}
-                  </p>
-                ))
-            }
-            color="text-emerald-600 dark:text-emerald-400"
-            small
-            multi={osCurrencies.length > 0}
-          />
-          <StatCard
-            label="Đã rút"
-            value={
-              osCurrencies.filter(([, t]) => t.withdrawn > 0).length === 0 ? "—"
-                : osCurrencies.filter(([, t]) => t.withdrawn > 0).map(([cur, t]) => (
-                  <p key={cur} className="text-base font-bold leading-snug text-purple-600 dark:text-purple-400">
-                    {formatMoneyByCurrency(t.withdrawn, cur)}
-                  </p>
-                ))
-            }
-            color="text-purple-600 dark:text-purple-400"
-            small
-            multi
-          />
-          <StatCard
-            label="Còn lại"
-            value={
-              osCurrencies.length === 0 ? "—"
-                : osCurrencies.map(([cur, t]) => (
-                  <p key={cur} className={cn(
-                    "text-base font-bold leading-snug",
-                    t.remaining > 0 ? "text-blue-600 dark:text-blue-400"
-                    : t.remaining < 0 ? "text-rose-600 dark:text-rose-400"
-                    : "text-muted-foreground"
-                  )}>
-                    {formatMoneyByCurrency(t.remaining, cur)}
-                  </p>
-                ))
-            }
-            small
-            multi={osCurrencies.length > 0}
-          />
-        </div>
-      </div>
-
       {/* ─── Combined summary (tooltip-style note) ────────────────────────── */}
       <div className="rounded-xl border border-dashed bg-muted/10 p-4">
         <div className="flex items-start gap-3">
           <DollarSign className="h-5 w-5 text-muted-foreground shrink-0 mt-0.5" />
           <div className="text-xs text-muted-foreground leading-relaxed space-y-1">
             <p>
-              <strong className="text-foreground">Lưu ý về đa tiền tệ:</strong> Domain Catcher chủ yếu dùng USD.
-              OS Service hỗ trợ USD/VND/USDT — không cộng gộp tiền tệ khác nhau (vì sẽ sai về tỷ giá).
+              <strong className="text-foreground">Lưu ý về tiền tệ:</strong> Domain Catcher chủ yếu dùng USD;
+              các khoản rút khác tiền tệ được hiển thị riêng, không cộng gộp.
             </p>
             <p className="flex items-center gap-1">
               <TrendingUp className="h-3 w-3" />
               <span>
                 <strong>Doanh thu</strong> Domain Catcher = giá bán domain.
-                <strong className="ml-2">Doanh thu</strong> OS Service = Giá × % đối tác.
               </span>
             </p>
             <p className="flex items-center gap-1">

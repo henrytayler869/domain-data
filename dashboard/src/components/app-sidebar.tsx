@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { TrendingUp, LayoutDashboard, Database, Filter, Boxes, Settings, LogOut, Users, ShoppingCart, PieChart, Sprout, ClipboardCheck } from "lucide-react";
+import { TrendingUp, LayoutDashboard, Database, Filter, Boxes, Settings, LogOut, PieChart, Sprout, ClipboardCheck } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -28,11 +28,6 @@ const catcherItems = [
   { title: "Backlink DB", href: "/aged-domain", icon: Database },
   { title: "Domain Drop", href: "/expired", icon: Sprout },
   { title: "Trend Domain", href: "/trend-domain/pipeline", icon: TrendingUp },
-];
-
-const osServiceItems = [
-  { title: "Danh sách đối tác", href: "/os-service/partners", icon: Users },
-  { title: "Danh sách đơn hàng", href: "/os-service/orders", icon: ShoppingCart },
 ];
 
 const otherItems = [
@@ -109,34 +104,6 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <SidebarGroup>
-          <SidebarGroupLabel>OS Service</SidebarGroupLabel>
-          <SidebarGroupContent>
-            {osServiceItems.length === 0 ? (
-              <p className="px-2 py-1 text-xs text-muted-foreground italic">
-                Sắp ra mắt...
-              </p>
-            ) : (
-              <SidebarMenu>
-                {osServiceItems.map((item) => (
-                  <SidebarMenuItem key={item.href}>
-                    <SidebarMenuButton
-                      isActive={pathname.startsWith(item.href)}
-                      className={cn(
-                        "transition-colors",
-                        pathname.startsWith(item.href) && "font-medium"
-                      )}
-                      render={<Link href={item.href} />}
-                    >
-                      <item.icon className="h-4 w-4" />
-                      <span>{item.title}</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            )}
-          </SidebarGroupContent>
-        </SidebarGroup>
       </SidebarContent>
 
       {/* Footer: Settings + Logout */}
