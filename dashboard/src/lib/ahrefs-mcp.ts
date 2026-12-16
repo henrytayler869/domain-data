@@ -110,6 +110,32 @@ export async function ahrefsRefDomains(token: string, target: string, minDr = 70
     .filter((r) => r.domain);
 }
 
+/**
+ * DR của CHÍNH các domain (≤100/lần) qua batch-analysis — ~2 unit/domain (index + domain_rating),
+ * tối thiểu 50 unit/lượt. Domain Ahrefs không có dữ liệu → DR 0. Ném lỗi nếu MCP báo lỗi.
+ */
+export async function ahrefsDomainRatings(token: string, domains: string[]): Promise<Map<string, number>> {
+  if (domains.length > 100) throw new Error("batch-analysis: tối đa 100 domain/lần");
+  const out = new Map<string, number>();
+  if (!domains.length) return out;
+  const payload = (await mcpCall(token, "batch-analysis", {
+    select: ["index", "domain_rating"],
+    targets: domains.map((d) => ({ url: d, mode: "subdomains", protocol: "both" })),
+  }, 3)) ?? {};
+  if (payload.__error) throw new Error(`batch-analysis: ${payload.__error}`);
+  const rows = payload.targets as { index?: number; domain_rating?: number }[] | undefined;
+  if (!Array.isArray(rows)) throw new Error("batch-analysis: response không có targets");
+  // index có thể 0- hoặc 1-based → suy ra từ min index; không có index → theo thứ tự.
+  const idxs = rows.map((r) => r.index).filter((i): i is number => typeof i === "number");
+  const base = idxs.length === rows.length ? Math.min(...idxs) : null;
+  rows.forEach((r, i) => {
+    const pos = base != null ? r.index! - base : i;
+    const d = domains[pos];
+    if (d) out.set(d, Math.round(Number(r.domain_rating) || 0));
+  });
+  return out;
+}
+
 /** Anchors (top theo refdomains). Không ném lỗi — phụ trợ cho AI. */
 export async function ahrefsAnchors(token: string, target: string): Promise<AhrefsAnchor[]> {
   try {

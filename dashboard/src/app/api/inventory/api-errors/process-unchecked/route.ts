@@ -4,6 +4,7 @@ import { checkDomainsMany, statusOf } from "@/lib/gname";
 import { startWaybackRun, countActiveRuns } from "@/lib/apify-wayback";
 import { createRun } from "@/lib/wayback-db";
 import { markExcluded } from "@/lib/ahrefs-db";
+import { filterByCandidateDr } from "@/lib/domain-dr";
 
 /**
  * POST /api/inventory/api-errors/process-unchecked
@@ -66,7 +67,9 @@ export async function POST() {
     // Acquirable → Wayback (≤30 concurrent). KHÔNG gửi N8N.
     const active = await countActiveRuns();
     const slots = Math.max(0, WB_CAP - active);
-    const toDispatch = acquirable.slice(0, slots * WB_BATCH);
+    // Chỉ domain DR ứng viên ≥ MIN (Ahrefs) mới quét Wayback.
+    const drf = acquirable.length ? await filterByCandidateDr(acquirable) : null;
+    const toDispatch = (drf?.pass ?? []).slice(0, slots * WB_BATCH);
     let dispatched = 0, dispatchedDomains = 0;
     for (let i = 0; i < toDispatch.length; i += WB_BATCH) {
       const b = toDispatch.slice(i, i + WB_BATCH);
@@ -88,6 +91,8 @@ export async function POST() {
       available: acquirable.length,
       registered: registered.length,
       errored,
+      drLow: drf?.low.length ?? 0,
+      drUnknown: drf?.unknown.length ?? 0,
       dispatched,
       dispatchedDomains,
       excluded,

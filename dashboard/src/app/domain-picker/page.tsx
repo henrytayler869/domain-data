@@ -247,7 +247,7 @@ export default function DomainPickerPage() {
     const getActive = async (): Promise<number> => {
       try { return (await (await fetch("/api/wayback/active")).json()).active ?? 0; } catch { return 0; }
     };
-    let failedDomains = 0;
+    let failedDomains = 0, drLow = 0, drUnknown = 0, minDr = 5;
     for (const batch of batches) {
       // throttle: chờ Apify còn slot (Apify tự nhả khi run xong)
       for (let w = 0; w < 120 && (await getActive()) >= CAP; w++) await sleep(10000);
@@ -256,12 +256,18 @@ export default function DomainPickerPage() {
         try {
           const r = await fetch("/api/wayback/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ targets: batch }) });
           ok = r.ok;
+          if (ok) {
+            const sk = (await r.json().catch(() => ({}))).skipped as { drLow?: string[]; drUnknown?: string[]; minDr?: number } | undefined;
+            drLow += sk?.drLow?.length ?? 0; drUnknown += sk?.drUnknown?.length ?? 0; if (sk?.minDr) minDr = sk.minDr;
+          }
         } catch { /* retry */ }
         if (!ok) await sleep(1500 * (attempt + 1));
       }
       if (!ok) failedDomains += batch.length;
     }
     if (failedDomains) toast(`⚠️ ${failedDomains} domain chưa tạo được Wayback run — bấm "Chạy lại" hoặc chờ rồi thử lại`, true);
+    if (drLow) toast(`Bỏ ${drLow} domain DR < ${minDr} (Ahrefs) — không quét Wayback`);
+    if (drUnknown) toast(`⚠️ ${drUnknown} domain chưa lấy được DR từ Ahrefs — pipeline nền sẽ thử lại`, true);
     await loadWb();
   }, [loadWb, toast]);
   // Thu gom Wayback: POST /api/wayback/sweep poll+ingest HẾT run pending (không giới

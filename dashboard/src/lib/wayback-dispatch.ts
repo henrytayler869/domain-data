@@ -28,6 +28,9 @@ import { readSettings, ensureUsableApifyAccount, activeApifyUsable, type Setting
 import { rateDomains } from "./rating-engine";
 import { startGateJob } from "./gname-gate";
 import { readReconcileState, writeReconcileState, type CreditFlag, type ReconcileState } from "./pipeline-status";
+import { filterByCandidateDr, MIN_CANDIDATE_DR } from "./domain-dr";
+
+const DR_LOOKUPS_PER_TICK = 1000;   // domain chưa có DR gọi Ahrefs tối đa / tick (~2.000 unit)
 
 const CAP = 110;                // ≤110 concurrent (chừa 18/128 slot cho build/run thử). Mỗi run xong reconciler
 // phải poll + ingest JSONB nặng (content_history/problematic) → CAP=100 dồn nhiều giờ làm
@@ -94,6 +97,8 @@ export interface DispatchSummary {
   remainingToWayback: number;
   waybackRetried: number;    // domain gửi lại (đã từng fail)
   waybackGivenUp: number;    // fail ≥ WB_MAX_ATTEMPTS → tạm bỏ (soi tay)
+  drLow: number;             // bị loại vì DR ứng viên < MIN_CANDIDATE_DR
+  drUnknown: number;         // chưa lấy được DR → chưa gửi Wayback
   activeAfter: number;
   apifySwitched: boolean;    // tick này có tự đổi account Apify (hết credit) không
   apifyNote: string | null;  // mô tả nếu đổi / tất cả hết credit
@@ -189,13 +194,7 @@ export async function dispatchTick(opts: { waybackOnly?: boolean } = {}): Promis
   });
   // Bỏ domain fail quá nhiều (log để soi tay) — KHÔNG coi là clean (không có result).
   const givenUp = toWayback.filter((d) => (failCounts.get(d) ?? 0) >= WB_MAX_ATTEMPTS);
-  const dispatchable = toWayback.filter((d) => (failCounts.get(d) ?? 0) < WB_MAX_ATTEMPTS);
-  // Đã từng fail → cô lập batch=1 (ưu tiên). Chưa từng → gom batch nhỏ.
-  const retryGroups = dispatchable.filter((d) => failCounts.get(d)).map((d) => [d]);
-  const fresh = dispatchable.filter((d) => !failCounts.get(d));
-  const freshGroups: string[][] = [];
-  for (let i = 0; i < fresh.length; i += BATCH) freshGroups.push(fresh.slice(i, i + BATCH));
-  const groups = [...retryGroups, ...freshGroups]; // retry trước để không kẹt mãi
+  const preDr = toWayback.filter((d) => (failCounts.get(d) ?? 0) < WB_MAX_ATTEMPTS);
 
   // Tự đổi account Apify nếu account active hết credit / token lỗi (trước khi dispatch)
   const apifySwitch = await ensureUsableApifyAccount();
@@ -220,6 +219,23 @@ export async function dispatchTick(opts: { waybackOnly?: boolean } = {}): Promis
 
   const active = await countActiveRuns();
   const maxRuns = waybackPaused === "apify_credit" ? 0 : Math.max(0, CAP - active); // mỗi run = 1 slot concurrency
+
+  // ── Lọc DR ứng viên ≥ MIN_CANDIDATE_DR (Ahrefs, có cache) trước khi tốn Wayback ──
+  // Apify đang dừng → không gọi Ahrefs (khỏi đốt unit vô ích); domain giữ nguyên chờ.
+  let dispatchable: string[] = [];
+  let drLow = 0, drUnknown = preDr.length;
+  if (maxRuns > 0 && preDr.length) {
+    const f = await filterByCandidateDr(preDr, { maxLookups: DR_LOOKUPS_PER_TICK });
+    dispatchable = f.pass; drLow = f.low.length; drUnknown = f.unknown.length;
+    if (f.ahrefsError) alerts.push(`Lọc DR ≥ ${MIN_CANDIDATE_DR}: ${f.ahrefsError} — ${f.unknown.length} domain chờ lấy DR, chưa gửi Wayback.`);
+  }
+  // Đã từng fail → cô lập batch=1 (ưu tiên). Chưa từng → gom batch nhỏ.
+  const retryGroups = dispatchable.filter((d) => failCounts.get(d)).map((d) => [d]);
+  const fresh = dispatchable.filter((d) => !failCounts.get(d));
+  const freshGroups: string[][] = [];
+  for (let i = 0; i < fresh.length; i += BATCH) freshGroups.push(fresh.slice(i, i + BATCH));
+  const groups = [...retryGroups, ...freshGroups]; // retry trước để không kẹt mãi
+
   const toSend = waybackPaused === "ai_credit" ? groups.slice(0, 1).map((g) => g.slice(0, 1)) : groups;
   let dispatched = 0, dispatchedDomains = 0, waybackRetried = 0;
   for (const g of toSend.slice(0, maxRuns)) {
@@ -233,7 +249,8 @@ export async function dispatchTick(opts: { waybackOnly?: boolean } = {}): Promis
       break;
     }
   }
-  const remainingToWayback = dispatchable.length - dispatchedDomains;
+  // Tồn đọng = đã qua DR nhưng chưa gửi + chưa biết DR (DR thấp bị loại hẳn, không tính).
+  const remainingToWayback = dispatchable.length - dispatchedDomains + drUnknown;
 
   // ── 5. HEARTBEAT ─────────────────────────────────────────────────────────────
   // Tick nhẹ: chỉ cập nhật phần Wayback, giữ nguyên heartbeat + số liệu rating/Gname của tick đầy đủ.
@@ -269,7 +286,7 @@ export async function dispatchTick(opts: { waybackOnly?: boolean } = {}): Promis
     ratingBacklog: rating.backlog, ratingReArmed: rating.reArmed, ratingSent: rating.sent, ratingProbe: rating.probe, creditFlag: rating.creditFlag,
     gnameBacklog: gname.backlog, gnameKicked: gname.kicked, gnameJobId: gname.jobId,
     dispatched, dispatchedDomains, remainingToWayback,
-    waybackRetried, waybackGivenUp: givenUp.length,
+    waybackRetried, waybackGivenUp: givenUp.length, drLow, drUnknown,
     activeAfter: active + dispatched,
     apifySwitched: apifySwitch.switched,
     apifyNote: apifySwitch.switched ? `Tự đổi Apify: ${apifySwitch.from} → ${apifySwitch.to} (${apifySwitch.reason})` : (apifySwitch.reason ?? null),

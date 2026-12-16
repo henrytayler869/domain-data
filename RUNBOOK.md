@@ -10,9 +10,11 @@ Viết cho người **vài tháng mới quay lại một lần** và không nh�
 ## 1. Pipeline chạy thế nào
 
 ```
-Danh sách domain ──► Gname: còn mua được? giá ≤ $26 ──► Wayback: lịch sử web có cá cược/người lớn? ──► Chấm rating (ref + anchor) ──► Đáng mua
-                     (miễn phí)                         (Apify + OpenAI, tốn tiền nhất)            (Ahrefs unit, hết thì DataForSEO)
+Danh sách domain ──► Gname: còn mua được? giá ≤ $26 ──► DR domain ≥ 5 ──► Wayback: lịch sử web có cá cược/người lớn? ──► Chấm rating (ref + anchor) ──► Đáng mua
+                     (miễn phí)                         (Ahrefs ~2 unit)  (Apify + OpenAI, tốn tiền nhất)            (Ahrefs unit, hết thì DataForSEO)
 ```
+
+- **Lọc DR ≥ 5**: DR của chính domain lấy từ Ahrefs (batch-analysis, 100 domain/lượt), cache 30 ngày trong bảng `domain_dr`. DR < 5 → không quét Wayback. Ahrefs hết unit/lỗi → domain chờ (thanh đỏ báo), tick sau thử lại. Đổi ngưỡng: `MIN_CANDIDATE_DR` trong `dashboard/src/lib/domain-dr.ts`.
 
 - Chạy **nền trên VPS** bằng cron — đóng trình duyệt vẫn chạy:
   - tick đầy đủ mỗi 20 phút: chấm rating, check Gname, gửi Wayback

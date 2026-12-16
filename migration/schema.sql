@@ -22,6 +22,12 @@ CREATE TABLE IF NOT EXISTS backlink_db (
   traffic bigint
 );
 
+CREATE TABLE IF NOT EXISTS domain_dr (
+  domain     text PRIMARY KEY,
+  dr         integer NOT NULL,
+  checked_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS domain_inventory (
   domain              text PRIMARY KEY,
   purchase_price      numeric,
