@@ -120,6 +120,12 @@ function extractFromFileText(text: string): string[] {
   return parseDomains(text);
 }
 
+function Stat({ l, v, c }: { l: string; v: number; c?: string }) {
+  return (
+    <div className="rounded-lg border px-3 py-2"><p className="text-[11px] text-muted-foreground uppercase">{l}</p><p className={cn("text-xl font-bold", c)}>{v}</p></div>
+  );
+}
+
 export default function DomainPickerPage() {
   const [step, setStep] = useState<Step>(1);
   const [done, setDone] = useState<Set<Step>>(new Set());
@@ -216,6 +222,9 @@ export default function DomainPickerPage() {
     try { payload = JSON.parse(localStorage.getItem("dompicker.transfer") || "null"); } catch { /* ignore */ }
     try { localStorage.removeItem("dompicker.transfer"); } catch { /* ignore */ }
     if (!payload || !Array.isArray(payload.domains) || (payload.ts && Date.now() - payload.ts > 10 * 60_000)) return;
+    // Đọc localStorage SAU khi mount là cố ý: trang render sẵn trên server (không có
+    // localStorage), đọc lúc khởi tạo state sẽ lệch nội dung server/client khi hydrate.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPasteText((payload.domains as string[]).join("\n"));
   }, []);
 
@@ -534,7 +543,10 @@ export default function DomainPickerPage() {
     });
     if (newClean.length) {
       newClean.forEach((d) => sentWbRef.current.add(d));
+      // Effect này phản ứng với kết quả Wayback đổ về qua poll để chuyển bước + gửi lô DFS.
+      // Dời vào handler poll = viết lại luồng pipeline → giữ nguyên, chỉ tắt luật ở đây.
       setDone((p) => new Set(p).add(4));
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       if (step === 4) setStep(5);
       sendWebhook(newClean); // sendWebhook tự sang Bước 6 (poll rating). Gọi nhiều lần = gửi nhiều lô.
     }
@@ -545,6 +557,8 @@ export default function DomainPickerPage() {
     if (step < 4 || step >= 6 || !wbStarted || !gatingDone || !gated.length || sentWbRef.current.size > 0) return;
     const running = gated.some((d) => inFlightWb.has(d) && !wbByDomain.has(d));
     const engaged = gated.some((d) => wbByDomain.has(d) || inFlightWb.has(d));
+    // Cùng lý do với effect trên: chuyển bước khi Wayback xong hết (dữ liệu từ poll).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (!running && engaged) { setDone((p) => new Set(p).add(4).add(5)); setStep(6); setWebhookStatus("idle"); toast("Không có domain Clean để gửi", true); }
   }, [step, wbStarted, gatingDone, gated, wbByDomain, inFlightWb, toast]);
 
@@ -552,6 +566,9 @@ export default function DomainPickerPage() {
   useEffect(() => {
     if (step !== 6 || !cleanDomains.length) return;
     pollRef.current = 0;
+    // Bắt đầu một vòng poll rating mới → xoá cờ "hết lượt poll" của vòng trước. Bước 6 được
+    // vào từ nhiều nơi trong luồng pipeline nên reset tại đây là gọn nhất.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPollExhausted(false);
     loadRatings(cleanDomains);
     const id = setInterval(() => {
@@ -719,7 +736,7 @@ export default function DomainPickerPage() {
     if (g.done && g.boTotal > g.boUsed) toast(`Backorder: chạy ${g.boUsed}/${g.boTotal} (cap ${BACKORDER_CAP}/lần) — chạy lại để lấy tiếp`, false);
     if (g.done && g.errored > 0) toast(`⚠️ ${g.errored} domain check Gname lỗi — bấm "Chạy lại domain lỗi"`, false);
     setRunning(false); // Wayback chạy async → effect tự gửi webhook khi xong
-  }, [pasteText, owned, wbFlagged, wbNoSnap, wbChecked, pricing, boChannel, runGateJob, startWayback, toast]);
+  }, [pasteText, owned, wbFlagged, wbNoSnap, wbChecked, pricing, boChannel, runGateJob, toast]);
 
   // Chạy lại CHỈ các domain check Gname lỗi (timeout / rate-limit) — gom từ job trước.
   const retryGateErrors = useCallback(async () => {
@@ -797,7 +814,15 @@ export default function DomainPickerPage() {
       if (r.ok) setWatchlist(d.entries ?? []);
     } catch { /* im lặng */ }
   }, []);
-  useEffect(() => { loadWatchlist(); }, [loadWatchlist]);
+  // Lần tải đầu: chỉ setState khi dữ liệu về, bỏ qua nếu đã rời trang.
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/picker/watchlist")
+      .then(async (r) => ({ ok: r.ok, d: await r.json() }))
+      .then(({ ok, d }) => { if (!cancelled && ok) setWatchlist(d.entries ?? []); })
+      .catch(() => { /* im lặng */ });
+    return () => { cancelled = true; };
+  }, []);
 
   const addToWatchlist = useCallback(async (domains: string[]) => {
     if (!domains.length) return;
@@ -882,10 +907,6 @@ export default function DomainPickerPage() {
     toast(`✅ Copy ${cleanDomains.length} domain Clean`);
   }, [cleanDomains, toast]);
 
-  const Stat = ({ l, v, c }: { l: string; v: number; c?: string }) => (
-    <div className="rounded-lg border px-3 py-2"><p className="text-[11px] text-muted-foreground uppercase">{l}</p><p className={cn("text-xl font-bold", c)}>{v}</p></div>
-  );
-
   return (
     <div className="flex flex-col gap-5 p-6">
       <div>
@@ -898,7 +919,6 @@ export default function DomainPickerPage() {
       {/* Stepper */}
       <div className="flex items-center gap-1 flex-wrap">
         {STEPS.map((s, i) => {
-          const reachable = s.id <= step || done.has(s.id);
           const active = s.id === step && running;
           return (
             <React.Fragment key={s.id}>
@@ -946,7 +966,7 @@ export default function DomainPickerPage() {
             <div className="rounded-lg border overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
-                  <tr><th className="px-3 py-2">Domain</th><th className="px-3 py-2 text-right" title="Domain Rating by Ahrefs — bấm để sắp xếp"><button type="button" onClick={() => setSortBuyDr((p) => p === "none" ? "desc" : p === "desc" ? "asc" : "none")} className="inline-flex items-center gap-0.5 hover:text-foreground cursor-pointer">DR<span className="text-[10px]">{sortBuyDr === "desc" ? "▼" : sortBuyDr === "asc" ? "▲" : "↕"}</span></button></th><th className="px-3 py-2">Rating</th><th className="px-3 py-2">Phân loại</th><th className="px-3 py-2">Ref (DK1/DK2)</th><th className="px-3 py-2">Thêm lúc</th><th className="px-3 py-2 w-24"></th></tr>
+                  <tr><th className="px-3 py-2">Domain</th><th className="px-3 py-2">Rating</th><th className="px-3 py-2">Phân loại</th><th className="px-3 py-2">Ref (DK1/DK2)</th><th className="px-3 py-2">Thêm lúc</th><th className="px-3 py-2 w-24"></th></tr>
                 </thead>
                 <tbody>
                   {watchlist.map((w) => (
@@ -1188,7 +1208,7 @@ export default function DomainPickerPage() {
               <div className="rounded-lg border overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
-                    <tr><th className="px-3 py-2 w-8"></th><th className="px-3 py-2">Domain</th><th className="px-3 py-2">Rating</th><th className="px-3 py-2">Phân loại</th><th className="px-3 py-2">Ref (DK1/DK2)</th><th className="px-3 py-2">Giá</th></tr>
+                    <tr><th className="px-3 py-2 w-8"></th><th className="px-3 py-2">Domain</th><th className="px-3 py-2 text-right" title="Domain Rating by Ahrefs — bấm để sắp xếp"><button type="button" onClick={() => setSortBuyDr((p) => p === "none" ? "desc" : p === "desc" ? "asc" : "none")} className="inline-flex items-center gap-0.5 hover:text-foreground cursor-pointer">DR<span className="text-[10px]">{sortBuyDr === "desc" ? "▼" : sortBuyDr === "asc" ? "▲" : "↕"}</span></button></th><th className="px-3 py-2">Rating</th><th className="px-3 py-2">Phân loại</th><th className="px-3 py-2">Ref (DK1/DK2)</th><th className="px-3 py-2">Giá</th></tr>
                   </thead>
                   <tbody>
                     {displayBuyList.map((d) => (
