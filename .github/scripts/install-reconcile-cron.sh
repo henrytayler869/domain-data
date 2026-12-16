@@ -25,13 +25,15 @@ CID="$(docker compose -f /opt/domaindata/dashboard/docker-compose.yml ps -q dash
 docker exec -i -e TICK_QS="$QS" "$CID" node <<'NODE'
 const port = process.env.PORT || 3000;
 const token = process.env.N8N_API_TOKEN;
-if (!token) { console.error("ERROR: no N8N_API_TOKEN in container"); process.exit(1); }
+// Giờ log theo GMT+7 (Asia/Ho_Chi_Minh), vd 2026-12-16T08:45:05.430+07:00.
+const ts = () => new Date(Date.now() + 7 * 3600e3).toISOString().replace("Z", "+07:00");
+if (!token) { console.error(ts(), "ERROR: no N8N_API_TOKEN in container"); process.exit(1); }
 fetch("http://127.0.0.1:" + port + "/api/n8n/wayback-dispatch" + (process.env.TICK_QS || ""), {
   method: "POST",
   headers: { Authorization: "Bearer " + token },
 })
-  .then(async (r) => { console.log(new Date().toISOString(), "HTTP", r.status, await r.text()); if (!r.ok) process.exit(1); })
-  .catch((e) => { console.error(new Date().toISOString(), String(e)); process.exit(1); });
+  .then(async (r) => { console.log(ts(), "HTTP", r.status, await r.text()); if (!r.ok) process.exit(1); })
+  .catch((e) => { console.error(ts(), String(e)); process.exit(1); });
 NODE
 OUTER_EOF
 chmod +x "$TICK"
