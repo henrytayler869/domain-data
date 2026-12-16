@@ -49,6 +49,8 @@
     var id = payload && payload.id;
     var name = (payload && payload.name) || "";
     var domains = (payload && payload.domains) || [];
+    // ID filter co san can GHI DE (che do "Cap nhat"). Rong = tao filter moi.
+    var selectedFilter = (payload && payload.selectedFilter != null) ? String(payload.selectedFilter) : "";
 
     function reply(obj) {
       obj.id = id;
@@ -96,7 +98,7 @@
         name: name,
         isDefault: 0,
         sendEmail: 0,
-        selectedFilter: "",
+        selectedFilter: selectedFilter,
         data: JSON.stringify(data)
       };
       // Them CSRF token (Yii) phong khi yii.js khong tu chen.
@@ -114,7 +116,8 @@
           if (response && response.error) {
             reply({ ok: false, error: true, msg: response.msg || "Server bao loi khi luu." });
           } else {
-            reply({ ok: true, msg: (response && response.name) || name });
+            if (window.console) console.log("[SZ] /filter/save/ response", selectedFilter ? "(update #" + selectedFilter + ")" : "(new)", response);
+            reply({ ok: true, msg: (response && response.name) || name, response: response });
           }
         },
         error: function (xhr) {

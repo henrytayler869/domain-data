@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "SpamZilla Auto Reviewed",
-  "version": "1.4.0",
-  "description": "Tu dong review domain + Tao Filter tu CSV (nap danh sach Include Domains -> tu set SZ Score/Age, Remove Reviewed, Domain Source va luu tung filter <=20 domain).",
+  "version": "1.5.0",
+  "description": "Tu dong review domain + Tao Filter tu CSV (nap danh sach Include Domains -> tu set SZ Score/Age, Remove Reviewed, Domain Source va luu tung filter <=20 domain). Cap nhat (ghi de) filter co san theo CSV.",
   "icons": {},
   "permissions": ["storage"],
   "content_scripts": [

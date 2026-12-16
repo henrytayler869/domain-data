@@ -40,7 +40,9 @@
     rawText: "",         // noi dung file da nap (de parse lai khi doi prefix/mau ten)
     filters: [],         // [{ name, domains:[...] }] — moi phan tu = 1 saved filter
     delay: 800,          // ms nghi giua moi lan luu
-    done: 0, ok: 0, fail: 0, skipped: 0
+    done: 0, ok: 0, fail: 0, skipped: 0,
+    updated: 0, created: 0,
+    plan: null           // ke hoach chay hien tai (xem buildPlan)
   };
 
   // ---------- HELPER ----------
@@ -439,6 +441,91 @@
     return set;
   }
 
+  // Doc danh sach filter DA CO kem ID tu 1 document (trang hien tai hoac HTML fetch lai).
+  // Nguon: select user_filters (modal Save) -> quick-filters -> link trong modal Load.
+  // Tra ve [{ id, name }] (dedupe theo id), giu thu tu xuat hien.
+  function readFiltersFrom(doc) {
+    const out = [], seen = new Set();
+    const push = (id, name) => {
+      id = String(id == null ? "" : id).trim();
+      name = normName(name);
+      if (!id || !name || seen.has(id)) return;
+      seen.add(id); out.push({ id, name });
+    };
+    doc.querySelectorAll('select[name="user_filters"] option').forEach(o => push(o.value, o.textContent));
+    doc.querySelectorAll('select[name="quick-filters"] option').forEach(o => push(o.value, o.textContent));
+    doc.querySelectorAll('#load-filter-modal a.filtername').forEach(a => {
+      let id = a.getAttribute("data-id") || a.getAttribute("data-filter-id") || "";
+      if (!id) { const m = (a.getAttribute("href") || "").match(/(?:id|filter)[=\/](\d+)/i); if (m) id = m[1]; }
+      push(id, a.textContent);
+    });
+    return out;
+  }
+  function getExistingFilters() { return readFiltersFrom(document); }
+
+  // Tai lai trang (HTML) de lay danh sach ID filter MOI NHAT tu server -> kiem tra an toan
+  // sau lan cap nhat dau tien (phat hien server tao filter moi thay vi ghi de).
+  async function fetchServerFilterIds() {
+    try {
+      const html = await fetch(location.href, { credentials: "include" }).then(r => r.text());
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const list = readFiltersFrom(doc);
+      return list.length ? new Set(list.map(f => f.id)) : null;
+    } catch (e) { return null; }
+  }
+
+  const natCmp = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+
+  // Lap ke hoach: moi filter trong CSV -> 1 thao tac.
+  //  mode "create": tao moi (bo qua trung ten neu tick).
+  //  mode "byname": filter co san TRUNG TEN -> ghi de; khong trung -> tao moi (neu tick "Tao moi phan du").
+  //  mode "order" : ghi de LAN LUOT cac filter co san (sap theo ten, tu nhien) bang cac batch CSV,
+  //                 doi ten theo CSV; CSV du -> tao moi (neu tick); filter co san du -> bao "thua".
+  // Tra ve { ops:[{type:'update'|'create'|'skip', f, target?, why?}], leftovers:[{id,name}], pool }
+  function buildPlan() {
+    const filters = fmState.filters;
+    const mode = elFmMode ? elFmMode.value : "create";
+    const createExtra = !elFmCreateExtra || elFmCreateExtra.checked;
+    const kw = normName(elFmMatch ? elFmMatch.value : "").toLowerCase();
+    const ops = [];
+    let leftovers = [], pool = [];
+
+    if (mode === "create") {
+      const skipDup = !elFmSkipDup || elFmSkipDup.checked;
+      const existing = skipDup ? getExistingFilterNames() : new Set();
+      const seenNow = new Set();
+      filters.forEach(f => {
+        const key = normName(f.name);
+        if (skipDup && (existing.has(key) || seenNow.has(key))) ops.push({ type: "skip", f, why: "trung ten" });
+        else { ops.push({ type: "create", f }); seenNow.add(key); }
+      });
+      return { mode, ops, leftovers, pool };
+    }
+
+    pool = getExistingFilters().filter(x => !kw || x.name.toLowerCase().includes(kw));
+    if (mode === "byname") {
+      const byName = new Map();
+      pool.forEach(x => { if (!byName.has(x.name)) byName.set(x.name, x); });
+      const used = new Set();
+      filters.forEach(f => {
+        const t = byName.get(normName(f.name));
+        if (t && !used.has(t.id)) { used.add(t.id); ops.push({ type: "update", f, target: t }); }
+        else if (createExtra) ops.push({ type: "create", f });
+        else ops.push({ type: "skip", f, why: "khong co filter trung ten" });
+      });
+      leftovers = pool.filter(x => !used.has(x.id));
+    } else {                                   // "order"
+      pool = pool.slice().sort((a, b) => natCmp(a.name, b.name));
+      filters.forEach((f, i) => {
+        if (i < pool.length) ops.push({ type: "update", f, target: pool[i] });
+        else if (createExtra) ops.push({ type: "create", f });
+        else ops.push({ type: "skip", f, why: "het filter co san" });
+      });
+      leftovers = pool.slice(filters.length);
+    }
+    return { mode, ops, leftovers, pool };
+  }
+
   // Tach cac token domain trong 1 doan text (phan cach bang phay / khoang trang / cham phay).
   function extractDomains(s) {
     const out = [];
@@ -499,7 +586,7 @@
   }
 
   // Nho inject.js (MAIN world) dat field + luu 1 filter. Tra ve { ok, msg }.
-  function saveFilterViaPage(id, name, domains) {
+  function saveFilterViaPage(id, name, domains, selectedFilter) {
     return new Promise((resolve) => {
       let settled = false;
       const done = (d) => {
@@ -516,57 +603,113 @@
       const timer = setTimeout(() => done({ ok: false, error: true, msg: "Timeout cho phan hoi tu trang." }), 20000);
       window.addEventListener("SZ_SAVE_FILTER_RESULT", onResult);
       window.dispatchEvent(new CustomEvent("SZ_SAVE_FILTER", {
-        detail: JSON.stringify({ id, name, domains })
+        detail: JSON.stringify({ id, name, domains, selectedFilter: selectedFilter || "" })
       }));
     });
   }
 
   async function runFilterMaker() {
     if (fmState.running || state.running) return;
-    const filters = fmState.filters;
-    if (!filters.length) { setStatus("Chua co filter nao — chon file & phan tich truoc.", "warn"); return; }
+    if (!fmState.filters.length) { setStatus("Chua co filter nao — chon file & phan tich truoc.", "warn"); return; }
+
+    const plan = buildPlan();
+    const limit = Math.max(0, parseInt(elFmLimit && elFmLimit.value, 10) || 0);
+    const ops = limit ? plan.ops.slice(0, limit) : plan.ops;
+    const nUpd = ops.filter(o => o.type === "update").length;
+    const nNew = ops.filter(o => o.type === "create").length;
+
+    if (plan.mode !== "create") {
+      if (!plan.pool.length) {
+        setStatus("Khong doc duoc filter co san (hoac khong co filter nao khop 'Chi filter ten chua'). Reload trang roi thu lai.", "warn");
+        return;
+      }
+      // Hoi truoc khi GHI DE (confirm that, chua bat che do tu dong dong confirm).
+      const tg = ops.filter(o => o.type === "update").map(o => "  - " + o.target.name);
+      const msg = "Se GHI DE " + nUpd + " filter co san" + (nNew ? " va TAO MOI " + nNew + " filter" : "") +
+                  " theo file CSV.\nNoi dung cu cua cac filter bi ghi de se mat:\n" +
+                  tg.slice(0, 20).join("\n") + (tg.length > 20 ? "\n  … +" + (tg.length - 20) + " filter" : "") +
+                  "\n\nTiep tuc?";
+      if (!confirm(msg)) { setStatus("Da huy.", "warn"); return; }
+    }
 
     fmState.running = true;
+    fmState.plan = plan;
     fmState.done = 0; fmState.ok = 0; fmState.fail = 0; fmState.skipped = 0;
+    fmState.updated = 0; fmState.created = 0;
+    fmState.total = ops.length;
     if (elFmLog) elFmLog.textContent = "";
     setAuto(true);   // phong khi co confirm() bung ra
     fmRefreshUI();
 
-    // Bo qua filter trung ten: doc ten da co, va cong don ca nhung ten vua luo trong lan chay nay.
-    const skipDup = !elFmSkipDup || elFmSkipDup.checked;
-    const existing = skipDup ? getExistingFilterNames() : new Set();
+    const knownIds = new Set(getExistingFilters().map(x => x.id));
+    let verified = plan.mode === "create";      // chi can kiem tra an toan khi ghi de
 
     try {
-      for (let i = 0; i < filters.length; i++) {
+      for (let i = 0; i < ops.length; i++) {
         if (!fmState.running) { setStatus("Da dung.", "warn"); break; }
-        const f = filters[i];
-        const key = normName(f.name);
+        const op = ops[i], f = op.f;
 
-        if (skipDup && existing.has(key)) {
+        if (op.type === "skip") {
           fmState.skipped += 1; fmState.done += 1;
-          fmLog("⏭ " + f.name + " — da ton tai, bo qua");
+          fmLog("⏭ " + f.name + " — " + (op.why || "bo qua"));
           fmRefreshUI();
           continue;
         }
 
-        setStatus("Luu " + (i + 1) + "/" + filters.length + ": " + f.name + " (" + f.domains.length + " domain)...", "run");
+        const isUpd = op.type === "update";
+        const tgt = isUpd ? op.target.id : "";
+        setStatus((isUpd ? "Cap nhat " : "Tao ") + (i + 1) + "/" + ops.length + ": " + f.name +
+                  (isUpd && op.target.name !== normName(f.name) ? " (ghi de '" + op.target.name + "')" : "") +
+                  " · " + f.domains.length + " domain...", "run");
 
-        let res = await saveFilterViaPage("fm_" + Date.now() + "_" + i, f.name, f.domains);
+        let res = await saveFilterViaPage("fm_" + Date.now() + "_" + i, f.name, f.domains, tgt);
         if (!res.ok && fmState.running) {                       // thu lai 1 lan
           await sleep(1000);
-          res = await saveFilterViaPage("fm_" + Date.now() + "_r" + i, f.name, f.domains);
+          res = await saveFilterViaPage("fm_" + Date.now() + "_r" + i, f.name, f.domains, tgt);
         }
 
         fmState.done += 1;
-        if (res.ok) { fmState.ok += 1; existing.add(key); }   // cong don de khong trung trong cung lan chay
-        else { fmState.fail += 1; fmLog("✗ " + f.name + " — " + (res.msg || res.error || "loi")); }
+        if (res.ok) {
+          fmState.ok += 1;
+          if (isUpd) fmState.updated += 1; else fmState.created += 1;
+        } else {
+          fmState.fail += 1;
+          fmLog("✗ " + f.name + " — " + (res.msg || res.error || "loi"));
+        }
         fmRefreshUI();
+
+        // KIEM TRA AN TOAN sau lan ghi de dau tien: neu server sinh ID filter moi -> ghi de khong
+        // hoat dong (dang tao rac) -> dung ngay.
+        if (isUpd && res.ok && !verified) {
+          verified = true;
+          setStatus("Kiem tra lan ghi de dau tien...", "run");
+          const ids = await fetchServerFilterIds();
+          if (ids) {
+            const extra = Array.from(ids).filter(x => !knownIds.has(x));
+            if (extra.length) {
+              fmLog("⚠ Server tao filter MOI (ID " + extra.join(", ") + ") thay vi ghi de '" + op.target.name + "'. Da dung de tranh rac — xoa filter du nay & bao dev.");
+              setStatus("DUNG: ghi de khong hoat dong (server tao filter moi). Xem log ben duoi.", "warn");
+              fmState.running = false;
+              break;
+            }
+            fmLog("✓ Ghi de OK (khong sinh filter moi) — chay tiep.");
+          } else {
+            fmLog("? Khong kiem tra duoc danh sach filter tu server — kiem tra tay sau khi chay.");
+          }
+        }
         await sleep(Math.max(200, fmState.delay));
       }
       if (fmState.running) {
-        setStatus("Xong: " + fmState.ok + " luu OK, " + fmState.skipped + " bo qua (trung), " +
-                  fmState.fail + " loi / " + filters.length + " filter.",
+        const left = plan.leftovers.length;
+        setStatus("Xong: " + fmState.updated + " cap nhat, " + fmState.created + " tao moi, " +
+                  fmState.skipped + " bo qua, " + fmState.fail + " loi / " + ops.length + "." +
+                  (left && !limit ? " Con " + left + " filter co san khong dung toi (xem log)." : "") +
+                  " Reload trang de thay thay doi.",
                   (fmState.fail ? "warn" : "done"));
+        if (left && !limit) {
+          fmLog("ℹ Filter co san KHONG duoc cap nhat (" + left + "): " +
+                plan.leftovers.slice(0, 15).map(x => x.name).join(" | ") + (left > 15 ? " …" : ""));
+        }
       }
     } catch (err) {
       console.error("[SZ FilterMaker]", err);
@@ -603,15 +746,25 @@
     const fs = fmState.filters;
     if (!fs.length) { elFmInfo.textContent = fmState.rawText ? "Khong tim thay domain nao trong file." : "Chua chon file."; return; }
     const total = fs.reduce((s, f) => s + f.domains.length, 0);
-    const preview = fs.slice(0, 3).map(f => "• " + f.name + " (" + f.domains.length + ")").join("\n");
-    const more = fs.length > 3 ? "\n… +" + (fs.length - 3) + " filter nua" : "";
-    let dupLine = "";
-    if (!elFmSkipDup || elFmSkipDup.checked) {
-      const existing = getExistingFilterNames();
-      const dup = fs.reduce((c, f) => c + (existing.has(normName(f.name)) ? 1 : 0), 0);
-      if (dup) dupLine = "\n⏭ " + dup + " filter da ton tai → se bo qua (" + (fs.length - dup) + " se tao moi)";
+    const plan = buildPlan();
+    const cnt = (t) => plan.ops.filter(o => o.type === t).length;
+    let head = fs.length + " filter · " + total + " domain";
+    let lines;
+    if (plan.mode === "create") {
+      const dup = cnt("skip");
+      if (dup) head += "\n⏭ " + dup + " filter da ton tai → se bo qua (" + cnt("create") + " se tao moi)";
+      lines = fs.slice(0, 3).map(f => "• " + f.name + " (" + f.domains.length + ")");
+    } else {
+      head += "\nFilter co san khop: " + plan.pool.length +
+              "\n✎ Ghi de " + cnt("update") + " · ＋ Tao moi " + cnt("create") + " · ⏭ Bo qua " + cnt("skip") +
+              (plan.leftovers.length ? "\nℹ " + plan.leftovers.length + " filter co san khong dung toi (giu nguyen)" : "");
+      lines = plan.ops.slice(0, 3).map(o =>
+        o.type === "update" ? "✎ " + o.target.name + (o.target.name !== normName(o.f.name) ? " → " + o.f.name : "") + " (" + o.f.domains.length + ")"
+        : o.type === "create" ? "＋ " + o.f.name + " (" + o.f.domains.length + ")"
+        : "⏭ " + o.f.name);
     }
-    elFmInfo.textContent = fs.length + " filter · " + total + " domain" + dupLine + "\n" + preview + more;
+    const more = fs.length > 3 ? "\n… +" + (fs.length - 3) + " filter nua" : "";
+    elFmInfo.textContent = head + "\n" + lines.join("\n") + more;
   }
 
   function fmRefreshUI() {
@@ -623,16 +776,19 @@
     if (elFmPrefix) elFmPrefix.disabled = busy;
     if (elFmTpl) elFmTpl.disabled = busy;
     if (elFmDelay) elFmDelay.disabled = busy;
+    [elFmMode, elFmMatch, elFmCreateExtra, elFmLimit, elFmSkipDup].forEach(el => { if (el) el.disabled = busy; });
+    const upd = elFmMode && elFmMode.value !== "create";
     if (fmState.running) {
-      elFmRun.textContent = "▶ Dang luu " + fmState.done + "/" + fmState.filters.length + "…";
+      elFmRun.textContent = "▶ Dang chay " + fmState.done + "/" + (fmState.total || fmState.filters.length) + "…";
     } else {
-      elFmRun.textContent = "▶ Tao & Luu filter";
+      elFmRun.textContent = upd ? "▶ Cap nhat filter" : "▶ Tao & Luu filter";
     }
   }
 
   // ---------- GIAO DIEN (panel noi) ----------
   let elPanel, elStatus, elStart, elStop, elDelay, elMax, elCount, elCollected;
   let elFmFile, elFmPrefix, elFmTpl, elFmDelay, elFmInfo, elFmRun, elFmStop, elFmLog, elFmBody, elFmToggle, elFmSkipDup;
+  let elFmMode, elFmMatch, elFmCreateExtra, elFmLimit;
 
   function buildUI() {
     elPanel = document.createElement("div");
@@ -688,8 +844,30 @@
               <input id="sz-fm-tpl" type="text" value="{prefix} {i}/{n}">
             </label>
           </div>
-          <div class="sz-row">
+          <div class="sz-row sz-cfg">
+            <label>Che do
+              <select id="sz-fm-mode">
+                <option value="create">Tao moi (bo qua trung ten)</option>
+                <option value="order">Cap nhat LAN LUOT filter co san</option>
+                <option value="byname">Cap nhat filter TRUNG TEN</option>
+              </select>
+            </label>
+          </div>
+          <div class="sz-row sz-only-create">
             <label class="sz-chk"><input id="sz-fm-skipdup" type="checkbox" checked> Bo qua filter trung ten</label>
+          </div>
+          <div class="sz-row sz-cfg sz-only-update">
+            <label>Chi filter ten chua (trong = tat ca)
+              <input id="sz-fm-match" type="text" placeholder="vd: Batch">
+            </label>
+          </div>
+          <div class="sz-row sz-only-update">
+            <label class="sz-chk"><input id="sz-fm-createextra" type="checkbox" checked> Tao moi neu CSV nhieu hon</label>
+          </div>
+          <div class="sz-row sz-cfg">
+            <label>Chay toi da N filter dau (0 = het, dung de thu)
+              <input id="sz-fm-limit" type="number" min="0" step="1" value="0">
+            </label>
           </div>
           <div id="sz-fm-info" class="sz-count sz-pre">Chua chon file.</div>
           <div class="sz-row">
@@ -760,6 +938,11 @@
       #sz-auto-panel .sz-pre{white-space:pre-line;line-height:1.4}
       #sz-auto-panel .sz-chk{display:flex;align-items:center;gap:6px;font-size:12px;color:#aeb6c4;cursor:pointer}
       #sz-auto-panel .sz-chk input{margin:0}
+      #sz-auto-panel .sz-cfg select{background:#11151c;border:1px solid #3a4150;color:#e8edf4;
+        border-radius:6px;padding:5px 6px;font-size:12px;width:100%;box-sizing:border-box}
+      #sz-auto-panel .sz-only-update{display:none}
+      #sz-auto-panel.sz-fm-upd .sz-only-update{display:flex}
+      #sz-auto-panel.sz-fm-upd .sz-only-create{display:none}
       #sz-auto-panel .sz-fm-log{font-size:11px;color:#ffa8a8;max-height:96px;overflow-y:auto;
         line-height:1.4;word-break:break-word}
     `;
@@ -811,6 +994,10 @@
     elFmBody   = qs("#sz-fm-body");
     elFmToggle = qs("#sz-fm-toggle");
     elFmSkipDup = qs("#sz-fm-skipdup");
+    elFmMode    = qs("#sz-fm-mode");
+    elFmMatch   = qs("#sz-fm-match");
+    elFmCreateExtra = qs("#sz-fm-createextra");
+    elFmLimit   = qs("#sz-fm-limit");
 
     elFmToggle.addEventListener("click", () => {
       const open = elPanel.classList.toggle("sz-fm-open");
@@ -829,6 +1016,12 @@
     elFmPrefix.addEventListener("input", fmReparse);
     elFmTpl.addEventListener("input", fmReparse);
     elFmSkipDup.addEventListener("change", fmRenderInfo);
+    elFmMode.addEventListener("change", () => {
+      elPanel.classList.toggle("sz-fm-upd", elFmMode.value !== "create");
+      fmRenderInfo(); fmRefreshUI();
+    });
+    elFmMatch.addEventListener("input", fmRenderInfo);
+    elFmCreateExtra.addEventListener("change", fmRenderInfo);
     elFmDelay.addEventListener("change", () => {
       fmState.delay = Math.max(200, parseInt(elFmDelay.value, 10) || 800);
     });

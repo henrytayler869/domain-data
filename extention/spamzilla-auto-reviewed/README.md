@@ -85,6 +85,39 @@ và bảng **Load Filter**, so khớp theo tên (đã gom khoảng trắng thừ
 > ⚠️ Lưu ý: khi **bỏ tick** dedup, chạy lại cùng file sẽ tạo **trùng tên**. Domain luôn được
 > **chuẩn hoá + khử trùng trong từng batch** (bỏ `www.`, `http(s)://`).
 
+## 🆕 Cập nhật lại filter có sẵn theo CSV (v1.5)
+
+Tài khoản đã có sẵn filter, muốn **làm mới nội dung theo file CSV mới mà không tạo thêm filter rác**?
+Trong mục **"▸ Tạo Filter từ CSV"**, chọn ô **Chế độ**:
+
+| Chế độ | Làm gì |
+|--------|--------|
+| **Tạo mới (bỏ qua trùng tên)** | Như v1.4 — tạo filter mới, bỏ qua tên đã có. |
+| **Cập nhật LẦN LƯỢT filter có sẵn** | Lấy các filter có sẵn (sắp theo tên, kiểu số tự nhiên: `Batch 1, 2, … 10`) rồi **ghi đè lần lượt** bằng batch 1, 2, 3… của CSV, **đổi tên theo CSV**. Hợp khi CSV mới có tên/khoảng DR khác. |
+| **Cập nhật filter TRÙNG TÊN** | Chỉ ghi đè filter có **tên giống hệt** tên batch trong CSV. |
+
+Mỗi filter được ghi đè sẽ được **set lại toàn bộ** (reset về mặc định + SZ Score/Age, Remove Reviewed,
+Domain Source, Include Domains), giống khi tạo mới.
+
+Tuỳ chọn thêm (chỉ hiện ở chế độ Cập nhật):
+
+- **Chỉ filter tên chứa**: giới hạn filter được ghi đè (ví dụ `Batch`) để **không đụng** các filter
+  khác của bạn. Để trống = mọi filter trong tài khoản (kể cả filter tay như *Only Wikipedia*!).
+  Với filter dạng `Part #1 - Auction - DR > 5`, nhập `Part #`. Hộp xác nhận liệt kê tên từng filter sẽ bị ghi đè.
+- **Tạo mới nếu CSV nhiều hơn**: CSV có nhiều batch hơn số filter có sẵn → tạo thêm phần dư.
+  Bỏ tick thì phần dư bị bỏ qua.
+- **Chạy tối đa N filter đầu**: đặt `1` để **thử trước 1 filter**, kiểm tra trên SpamZilla rồi mới chạy hết.
+
+Ô xem trước hiện rõ: `✎ Ghi đè X · ＋ Tạo mới Y · ⏭ Bỏ qua Z` và vài dòng ánh xạ
+`tên cũ → tên mới`. Bấm **"▶ Cập nhật filter"** → hộp xác nhận → chạy.
+
+**An toàn:** ghi đè dùng tham số `selectedFilter` (ID filter) của `POST /filter/save/` — đúng cách nút
+Save của SpamZilla làm khi chọn filter có sẵn ("Do you want to overwrite it?"), đã kiểm tra trên `expired-domains.js`. Sau **lần ghi đè
+đầu tiên**, extension tải lại danh sách filter từ server; nếu thấy **ID filter mới xuất hiện** (tức server
+tạo mới thay vì ghi đè) thì **dừng ngay** và báo trong log, để không sinh thêm rác.
+
+Filter có sẵn **thừa** (nhiều hơn số batch CSV) được **giữ nguyên** và liệt kê trong log — xoá tay nếu không cần.
+
 ## Logic xử lý (v1.3 — hợp với filter loại trừ reviewed)
 
 Filter SpamZilla thường bật **loại trừ domain đã reviewed**. Nếu đi **tiến lên từng trang**,
