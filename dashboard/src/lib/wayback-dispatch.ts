@@ -29,6 +29,8 @@ import { rateDomains } from "./rating-engine";
 import { startGateJob } from "./gname-gate";
 import { readReconcileState, writeReconcileState, type CreditFlag, type ReconcileState } from "./pipeline-status";
 import { filterByCandidateDr, MIN_CANDIDATE_DR } from "./domain-dr";
+import { drainUnmatchedRefs, type RefDrDrain } from "./ref-dr";
+const REF_DR_PER_TICK = 500;        // ref unmatched lấy DR tối đa / tick đầy đủ
 
 const DR_LOOKUPS_PER_TICK = 1000;   // domain chưa có DR gọi Ahrefs tối đa / tick (~2.000 unit)
 
@@ -100,6 +102,8 @@ export interface DispatchSummary {
   waybackGivenUp: number;    // fail ≥ WB_MAX_ATTEMPTS → tạm bỏ (soi tay)
   drLow: number;             // bị loại vì DR ứng viên < MIN_CANDIDATE_DR
   drUnknown: number;         // chưa lấy được DR → chưa gửi Wayback
+  refDrResolved: number;     // ref unmatch đã lấy được DR (Ahrefs) + thêm vào backlink_db
+  refDrRemaining: number;    // ref unmatch còn chờ lấy DR
   activeAfter: number;
   apifySwitched: boolean;    // tick này có tự đổi account Apify (hết credit) không
   apifyNote: string | null;  // mô tả nếu đổi / tất cả hết credit
@@ -157,6 +161,12 @@ export async function dispatchTick(opts: { waybackOnly?: boolean } = {}): Promis
     ? { backlog: prev.backlog.rating, reArmed: 0, sent: 0, probe: false, creditFlag: prev.creditFlag }
     : await ratingBackfill(clean, acquirable, settings, prev);
 
+  // ── 2b. REF DR: ref domain unmatch (thiếu DR) → Ahrefs lấy DR → bổ sung backlink_db ──
+  const refDr: RefDrDrain = opts.waybackOnly
+    ? { checked: 0, resolved: 0, remaining: 0, error: null }
+    : await drainUnmatchedRefs(REF_DR_PER_TICK).catch((e) =>
+        ({ checked: 0, resolved: 0, remaining: 0, error: e instanceof Error ? e.message : String(e) }));
+
   // ── 3. GNAME backfill (rated-good chưa check + domain chờ Wayback → re-check) ──
   const gname: GnameResult = opts.waybackOnly
     ? { backlog: prev.backlog.gname, kicked: 0, jobId: null }
@@ -200,6 +210,7 @@ export async function dispatchTick(opts: { waybackOnly?: boolean } = {}): Promis
   // Tự đổi account Apify nếu account active hết credit / token lỗi (trước khi dispatch)
   const apifySwitch = await ensureUsableApifyAccount();
   const alerts: string[] = [];
+  if (refDr.error) alerts.push(`Lấy DR ref unmatch: ${refDr.error} — ${refDr.remaining} ref chờ, tick sau thử lại.`);
 
   // ── Hết credit → TẠM DỪNG Wayback (không đốt số lần thử của domain) ──────────
   // Apify: account active chắc chắn hết credit (sau khi đã thử đổi account) → không gửi gì.
@@ -289,6 +300,7 @@ export async function dispatchTick(opts: { waybackOnly?: boolean } = {}): Promis
     gnameBacklog: gname.backlog, gnameKicked: gname.kicked, gnameJobId: gname.jobId,
     dispatched, dispatchedDomains, remainingToWayback,
     waybackRetried, waybackGivenUp: givenUp.length, drLow, drUnknown,
+    refDrResolved: refDr.resolved, refDrRemaining: refDr.remaining,
     activeAfter: active + dispatched,
     apifySwitched: apifySwitch.switched,
     apifyNote: apifySwitch.switched ? `Tự đổi Apify: ${apifySwitch.from} → ${apifySwitch.to} (${apifySwitch.reason})` : (apifySwitch.reason ?? null),

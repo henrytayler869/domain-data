@@ -81,6 +81,15 @@ export async function readUnmatchedRefs(): Promise<UnmatchedRef[]> {
   return all.map((r) => ({ domain: r.domain, seenCount: r.seen_count, firstSeen: r.first_seen, lastSeen: r.last_seen }));
 }
 
+/** 1 mẻ unmatched ref để lấy DR (gặp nhiều nhất trước) + tổng số còn lại. */
+export async function readUnmatchedBatch(limit: number): Promise<{ domains: string[]; total: number }> {
+  const sb = supabase();
+  const { data, error, count } = await sb.from(TABLE).select("domain", { count: "exact" })
+    .order("seen_count", { ascending: false }).order("domain", { ascending: true }).limit(limit);
+  if (error) throw new Error(error.message);
+  return { domains: ((data ?? []) as { domain: string }[]).map((r) => r.domain), total: count ?? 0 };
+}
+
 /** Xoá khỏi unmatched (khi đã check DR + thêm vào backlink_db). */
 export async function deleteUnmatchedRefs(domains: string[]): Promise<{ deleted: number }> {
   const list = clean(domains);

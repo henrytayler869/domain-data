@@ -47,20 +47,23 @@ async function writeCache(dr: Map<string, number>): Promise<void> {
 }
 
 /**
- * Chia domain theo DR. `maxLookups` giới hạn số domain gọi Ahrefs mỗi lần (domain vượt
- * giới hạn → unknown, lần sau xử lý tiếp) để 1 tick không treo lâu / đốt unit dồn dập.
+ * Lấy DR (Ahrefs) cho danh sách domain bất kỳ — dùng chung cho lọc ứng viên và ref
+ * unmatched. Cache `domain_dr` 30 ngày; API trả phí là CHÍNH, DR miễn phí DỰ PHÒNG.
+ * `maxLookups` giới hạn số domain gọi Ahrefs mỗi lần (vượt → missing, lần sau làm tiếp).
  */
-export async function filterByCandidateDr(domainsIn: string[], opts: { maxLookups?: number } = {}): Promise<DrFilterResult> {
+export async function lookupDomainRatings(domainsIn: string[], opts: { maxLookups?: number } = {}): Promise<{
+  dr: Map<string, number>; missing: string[]; ahrefsError: string | null;
+}> {
   const domains = [...new Set(domainsIn.map((d) => d.trim().toLowerCase()).filter(Boolean))];
   const dr = await readCached(domains);
-  const missing = domains.filter((d) => !dr.has(d));
-  const toLookup = missing.slice(0, opts.maxLookups ?? missing.length);
+  const notCached = domains.filter((d) => !dr.has(d));
+  const toLookup = notCached.slice(0, opts.maxLookups ?? notCached.length);
 
   let ahrefsError: string | null = null;
   if (toLookup.length) {
     const s = await readSettings();
     const tokens = [s.ahrefsToken1, s.ahrefsToken2, s.ahrefsToken3].map((t) => t.trim()).filter(Boolean);
-    if (!tokens.length) ahrefsError = "Chưa cấu hình Ahrefs MCP token (Cài đặt) — không lọc được DR";
+    if (!tokens.length) ahrefsError = "Chưa cấu hình Ahrefs MCP token (Cài đặt) — không lấy được DR";
     let ti = 0;
     for (let i = 0; i < toLookup.length && ti < tokens.length; ) {
       const batch = toLookup.slice(i, i + AHREFS_BATCH);
@@ -78,7 +81,7 @@ export async function filterByCandidateDr(domainsIn: string[], opts: { maxLookup
     }
 
     // DỰ PHÒNG: còn domain chưa có DR (API trả phí lỗi/hết unit mọi token) → endpoint DR
-    // miễn phí (0 unit). Thử lần lượt từng token; lỗi hết → domain giữ "unknown".
+    // miễn phí (0 unit). Thử lần lượt từng token; lỗi hết → domain giữ "missing".
     const rest = toLookup.filter((d) => !dr.has(d));
     for (const tok of rest.length ? tokens : []) {
       try {
@@ -93,7 +96,17 @@ export async function filterByCandidateDr(domainsIn: string[], opts: { maxLookup
       }
     }
   }
+  const missing = domains.filter((d) => !dr.has(d));
+  return { dr, missing, ahrefsError: missing.length ? ahrefsError : null };
+}
 
+/**
+ * Chia domain theo DR. `maxLookups` giới hạn số domain gọi Ahrefs mỗi lần (domain vượt
+ * giới hạn → unknown, lần sau xử lý tiếp) để 1 tick không treo lâu / đốt unit dồn dập.
+ */
+export async function filterByCandidateDr(domainsIn: string[], opts: { maxLookups?: number } = {}): Promise<DrFilterResult> {
+  const domains = [...new Set(domainsIn.map((d) => d.trim().toLowerCase()).filter(Boolean))];
+  const { dr, ahrefsError } = await lookupDomainRatings(domains, opts);
   const pass: string[] = [], low: string[] = [], unknown: string[] = [];
   for (const d of domains) {
     const v = dr.get(d);

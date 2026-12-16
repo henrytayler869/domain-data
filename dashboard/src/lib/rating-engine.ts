@@ -15,6 +15,7 @@ import { rootDomain } from "./root-domain";
 import { REF_BLACKLIST_SET } from "./picker-csv";
 import { readAll as readRefBlacklist } from "./ref-blacklist-db";
 import { upsertUnmatchedRefs } from "./unmatched-refs-db";
+import { resolveRefDr } from "./ref-dr";
 import { upsertRows, upsertAssessments } from "./ahrefs-db";
 import { RATING } from "./rating-normalize";
 import { analyzeAnchors, resolveAnchorQuality, type AnchorIn, type AnchorQuality } from "./anchor-analysis";
@@ -229,10 +230,26 @@ async function rateViaDfs(domains: string[], creds: RateCreds, blacklist: Set<st
       matched.sort((a, b) => b.dr - a.dr);
     } catch (e) { apiError = `refdomains: ${e instanceof Error ? e.message : "fetch error"}`; }
 
-    // Lưu ref chưa có trong backlink_db (đã loại blacklist) để check DR sau. Lỗi chỉ log.
+    // Ref chưa có trong backlink_db (thiếu DR) → gọi Ahrefs lấy DR NGAY để rating dùng luôn
+    // + bổ sung backlink_db. Ref vẫn chưa lấy được (Ahrefs lỗi/hết unit) → lưu unmatched_refs,
+    // cron xử lý tiếp. Lỗi chỉ log, không chặn chấm rating.
     if (unmatched.length) {
-      await upsertUnmatchedRefs(unmatched).catch((e) =>
-        console.error(`[rating] upsertUnmatchedRefs ${domain}: ${e instanceof Error ? e.message : e}`));
+      let still = unmatched;
+      try {
+        const r = await resolveRefDr(unmatched, { maxLookups: 100 });
+        for (const [ref, dr] of r.resolved) {
+          drMap.set(ref, dr);
+          matched.push({ domain: ref, dr, traffic: trafficMap.get(ref) ?? null });
+        }
+        still = r.unresolved;
+        matched.sort((a, b) => b.dr - a.dr);
+      } catch (e) {
+        console.error(`[rating] resolveRefDr ${domain}: ${e instanceof Error ? e.message : e}`);
+      }
+      if (still.length) {
+        await upsertUnmatchedRefs(still).catch((e) =>
+          console.error(`[rating] upsertUnmatchedRefs ${domain}: ${e instanceof Error ? e.message : e}`));
+      }
     }
 
     const dk1 = matched.some((m) => m.dr > 90);
