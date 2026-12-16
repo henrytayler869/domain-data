@@ -329,6 +329,24 @@ export default function DomainPickerPage() {
     const base = cleanDomains.length ? cleanDomains : Object.keys(ratings);
     return base.filter((d) => isGood(d) && !owned.has(d) && !excluded.has(d));   // ẩn đã mua + đã loại trừ
   }, [cleanDomains, ratings, dkTier, owned, excluded]);
+  // DR (Ahrefs) của chính domain đáng mua — /api/domain-dr đọc cache domain_dr, thiếu mới gọi Ahrefs.
+  const [buyDr, setBuyDr] = useState<Record<string, number | null>>({});
+  const buyDrKey = buyList.filter((d) => !(d in buyDr)).sort().join(",");
+  useEffect(() => {
+    if (step !== 6 || !buyDrKey) return;
+    const domains = buyDrKey.split(",");
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/domain-dr", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ domains }) });
+        const data = await res.json();
+        if (cancelled) return;
+        const got = (data.dr ?? {}) as Record<string, number | null>;
+        setBuyDr((p) => { const m = { ...p }; for (const d of domains) m[d] = got[d] ?? null; return m; });
+      } catch { /* giữ "…" — lần sau thử lại */ }
+    })();
+    return () => { cancelled = true; };
+  }, [step, buyDrKey]);
   // Bảng Bước 6 lọc theo Rating (buyList chỉ có TỐT/TB).
   const displayBuyList = useMemo(() => {
     return buyList.filter((d) => {
@@ -915,7 +933,7 @@ export default function DomainPickerPage() {
             <div className="rounded-lg border overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
-                  <tr><th className="px-3 py-2">Domain</th><th className="px-3 py-2">Rating</th><th className="px-3 py-2">Phân loại</th><th className="px-3 py-2">Ref (DK1/DK2)</th><th className="px-3 py-2">Thêm lúc</th><th className="px-3 py-2 w-24"></th></tr>
+                  <tr><th className="px-3 py-2">Domain</th><th className="px-3 py-2 text-right" title="Domain Rating by Ahrefs">DR</th><th className="px-3 py-2">Rating</th><th className="px-3 py-2">Phân loại</th><th className="px-3 py-2">Ref (DK1/DK2)</th><th className="px-3 py-2">Thêm lúc</th><th className="px-3 py-2 w-24"></th></tr>
                 </thead>
                 <tbody>
                   {watchlist.map((w) => (
@@ -1154,6 +1172,7 @@ export default function DomainPickerPage() {
                       <tr key={d} className="border-b last:border-0 hover:bg-muted/30">
                         <td className="px-3 py-1.5"><input type="checkbox" checked={selectedBuy.has(d)} onChange={() => setSelectedBuy((p) => { const n = new Set(p); if (n.has(d)) n.delete(d); else n.add(d); return n; })} /></td>
                         <td className="px-3 py-1.5 font-medium"><a href={`https://${d}`} target="_blank" rel="noreferrer" className="hover:underline">{d}</a></td>
+                        <td className="px-3 py-1.5 text-xs text-right tabular-nums">{!(d in buyDr) ? <span className="text-muted-foreground">…</span> : buyDr[d] == null ? <span className="text-muted-foreground">—</span> : <span className={cn("font-medium", (buyDr[d] ?? 0) < 5 && "text-rose-600")}>{buyDr[d]}</span>}</td>
                         <td className="px-3 py-1.5 text-xs">{(ratings[d] ?? "").includes("TỐT") ? <span className="text-emerald-700 font-medium">✅ TỐT</span> : <span className="text-amber-600">⚠️ TRUNG BÌNH</span>}</td>
                         <td className="px-3 py-1.5 text-xs max-w-[180px] truncate" title={categories[d] ?? ""}>{categories[d] ?? "—"}</td>
                         <td className="px-3 py-1.5 text-xs text-muted-foreground max-w-[340px]" title={(cleanRefsByDomain.get(d) ?? []).map((r) => `${r.domain} (DR ${r.dr})`).join("; ")}>
