@@ -113,41 +113,6 @@ CREATE TABLE IF NOT EXISTS gname_pricing (
   updated_at timestamptz DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS os_partners (
-  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  name             text NOT NULL,
-  discount_percent numeric NOT NULL,
-  quotation_link   text,
-  notes            text,
-  created_at       timestamptz DEFAULT now(),
-  updated_at       timestamptz DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS os_orders (
-  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  partner_id     uuid,
-  package_name   text NOT NULL,
-  price          numeric NOT NULL,
-  revenue        numeric NOT NULL,
-  payment_count  integer NOT NULL,
-  payment_splits jsonb NOT NULL,
-  notes          text,
-  created_at     timestamptz DEFAULT now(),
-  updated_at     timestamptz DEFAULT now(),
-  currency       text NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS os_withdrawals (
-  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  withdrawn_at timestamptz NOT NULL,
-  amount       numeric NOT NULL,
-  currency     text NOT NULL,
-  notes        text,
-  created_at   timestamptz DEFAULT now(),
-  installment  integer,
-  order_id     uuid
-);
-
 CREATE TABLE IF NOT EXISTS picker_domains (
   domain        text PRIMARY KEY,
   source        text,
