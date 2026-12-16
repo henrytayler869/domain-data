@@ -57,6 +57,47 @@ function parseCsv(text: string): Record<string, string>[] {
   return out;
 }
 
+type Pricing = Record<string, { register: number | null; backorder: number | null; deposit: number | null }>;
+type LoadedData = {
+  entries: ExpiredCandidate[];
+  waybackResults: WaybackRow[];
+  waybackRuns: WaybackRun[];
+  pricing: Pricing | null; // null = bảng giá lỗi, giữ giá cũ
+};
+
+// Tải toàn bộ dữ liệu trang; không đụng state. Trả null nếu lỗi.
+async function fetchExpiredData(): Promise<LoadedData | null> {
+  try {
+    const [e, wr, wru, pr] = await Promise.all([
+      fetch("/api/expired"), fetch("/api/wayback/results"), fetch("/api/wayback/runs"), fetch("/api/gname/pricing"),
+    ]);
+    const ed = await e.json();
+    const data: LoadedData = {
+      entries: Array.isArray(ed) ? ed : [],
+      waybackResults: (await wr.json()).rows ?? [],
+      waybackRuns: (await wru.json()).runs ?? [],
+      pricing: null,
+    };
+    try {
+      const pd = (await pr.json()).pricing ?? [];
+      const m: Pricing = {};
+      for (const p of pd) m[String(p.tld).toLowerCase()] = { register: p.register, backorder: p.backorder, deposit: p.deposit };
+      data.pricing = m;
+    } catch { /* ignore */ }
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+function Th({ k, label, right, onSort }: { k: SortKey; label: string; right?: boolean; onSort: (k: SortKey) => void }) {
+  return (
+    <th className={cn("px-2 py-2 font-medium cursor-pointer select-none", right && "text-right")} onClick={() => onSort(k)}>
+      <span className="inline-flex items-center gap-1">{label}<ArrowUpDown className="h-3 w-3 opacity-40" /></span>
+    </th>
+  );
+}
+
 export default function ExpiredPage() {
   const [entries, setEntries] = useState<ExpiredCandidate[]>([]);
   const [loading, setLoading] = useState(true);
@@ -97,26 +138,29 @@ export default function ExpiredPage() {
     setTimeout(() => setToasts((p) => p.filter((t) => t.id !== id)), 3500);
   }, []);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [e, wr, wru, pr] = await Promise.all([
-        fetch("/api/expired"), fetch("/api/wayback/results"), fetch("/api/wayback/runs"), fetch("/api/gname/pricing"),
-      ]);
-      const ed = await e.json();
-      setEntries(Array.isArray(ed) ? ed : []);
-      setWaybackResults((await wr.json()).rows ?? []);
-      setWaybackRuns((await wru.json()).runs ?? []);
-      try {
-        const pd = (await pr.json()).pricing ?? [];
-        const m: Record<string, { register: number | null; backorder: number | null; deposit: number | null }> = {};
-        for (const p of pd) m[String(p.tld).toLowerCase()] = { register: p.register, backorder: p.backorder, deposit: p.deposit };
-        setPricing(m);
-      } catch { /* ignore */ }
-    } catch { /* ignore */ }
+  // Gán dữ liệu đã tải vào state (null = lỗi tải, giữ nguyên dữ liệu cũ).
+  const applyData = useCallback((d: LoadedData | null) => {
+    if (d) {
+      setEntries(d.entries);
+      setWaybackResults(d.waybackResults);
+      setWaybackRuns(d.waybackRuns);
+      if (d.pricing) setPricing(d.pricing);
+    }
     setLoading(false);
   }, []);
-  useEffect(() => { load(); }, [load]);
+
+  // Tải lại sau thao tác (hiện "Đang tải…" trong lúc chờ).
+  const load = useCallback(async () => {
+    setLoading(true);
+    applyData(await fetchExpiredData());
+  }, [applyData]);
+
+  // Lần tải đầu: `loading` khởi tạo là true; chỉ setState sau await, bỏ qua nếu đã rời trang.
+  useEffect(() => {
+    let cancelled = false;
+    fetchExpiredData().then((d) => { if (!cancelled) applyData(d); });
+    return () => { cancelled = true; };
+  }, [applyData]);
 
   const wbByDomain = useMemo(() => {
     const m = new Map<string, WaybackRow>();
@@ -173,7 +217,14 @@ export default function ExpiredPage() {
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, totalPages - 1);
   const paged = useMemo(() => filtered.slice(safePage * pageSize, (safePage + 1) * pageSize), [filtered, safePage]);
-  useEffect(() => { setPage(0); }, [view, filterStatus, search, minScore, maxSpam, minRef, onlyWp, filterWayback, filterRdap, sortKey, sortDir]);
+  // Đổi bộ lọc/sắp xếp → về trang đầu. Reset ngay trong render (React khuyên dùng
+  // thay cho effect), chỉ khi khoá bộ lọc thực sự thay đổi.
+  const filterKey = JSON.stringify([view, filterStatus, search, minScore, maxSpam, minRef, onlyWp, filterWayback, filterRdap, sortKey, sortDir]);
+  const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
+  if (prevFilterKey !== filterKey) {
+    setPrevFilterKey(filterKey);
+    setPage(0);
+  }
 
   const stats = useMemo(() => {
     let nw = 0, bo = 0, ex = 0;
@@ -208,7 +259,7 @@ export default function ExpiredPage() {
     [entries],
   );
 
-  const toggle = (d: string) => setSelected((p) => { const n = new Set(p); n.has(d) ? n.delete(d) : n.add(d); return n; });
+  const toggle = (d: string) => setSelected((p) => { const n = new Set(p); if (n.has(d)) n.delete(d); else n.add(d); return n; });
   const toggleAll = () => setSelected((p) => {
     const vis = paged.map((e) => e.domain);
     const all = vis.length > 0 && vis.every((d) => p.has(d));
@@ -453,12 +504,6 @@ export default function ExpiredPage() {
     return <span className="text-emerald-600 text-xs">✓ clean</span>;
   };
 
-  const Th = ({ k, label, right }: { k: SortKey; label: string; right?: boolean }) => (
-    <th className={cn("px-2 py-2 font-medium cursor-pointer select-none", right && "text-right")} onClick={() => handleSort(k)}>
-      <span className="inline-flex items-center gap-1">{label}<ArrowUpDown className="h-3 w-3 opacity-40" /></span>
-    </th>
-  );
-
   return (
     <div className="flex flex-col gap-5 p-6">
       <div className="flex items-end justify-between gap-4 flex-wrap">
@@ -585,16 +630,16 @@ export default function ExpiredPage() {
             <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
               <tr>
                 <th className="px-2 py-2 w-8"><input type="checkbox" checked={paged.length > 0 && paged.every((e) => selected.has(e.domain))} onChange={toggleAll} /></th>
-                <Th k="domain" label="Domain" />
-                <Th k="finalScore" label="Score" right />
-                <Th k="wpLinks" label="WP" right />
-                <Th k="ccRank" label="CC rank" right />
-                <Th k="referringDomains" label="Ref" right />
-                <Th k="backlinks" label="BL" right />
-                <Th k="spamScore" label="Spam" right />
-                <Th k="firstYear" label="Từ" right />
+                <Th onSort={handleSort} k="domain" label="Domain" />
+                <Th onSort={handleSort} k="finalScore" label="Score" right />
+                <Th onSort={handleSort} k="wpLinks" label="WP" right />
+                <Th onSort={handleSort} k="ccRank" label="CC rank" right />
+                <Th onSort={handleSort} k="referringDomains" label="Ref" right />
+                <Th onSort={handleSort} k="backlinks" label="BL" right />
+                <Th onSort={handleSort} k="spamScore" label="Spam" right />
+                <Th onSort={handleSort} k="firstYear" label="Từ" right />
                 <th className="px-2 py-2">Wayback</th>
-                <Th k="dropEta" label="Ngày mua được" />
+                <Th onSort={handleSort} k="dropEta" label="Ngày mua được" />
                 <th className="px-2 py-2">Giá</th>
                 <th className="px-2 py-2">Trạng thái</th>
               </tr>
