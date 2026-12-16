@@ -31,7 +31,11 @@ import type { TargetSummary } from "@/lib/ahrefs-db";
 import type { RefBlacklistEntry } from "@/lib/ref-blacklist-db";
 import { WEAK_VALUATION_MIN, VALUATION_MAX, valuateByRefs } from "@/lib/valuation";
 
-type SortKey = "domain" | "purchasePrice" | "sellPrice" | "expectedSellPrice" | "profit" | "rating" | "refs" | "category" | "purchasedAt" | "soldAt" | "status" | "account";
+// Copy/Export: DR của chính domain đứng ĐẦU ô ref_domains — "DR 14 | ref1 (DR 99) | …".
+const withOwnDr = (dr: number | null | undefined, refsCell: string) =>
+  dr == null ? refsCell : refsCell ? `DR ${dr} | ${refsCell}` : `DR ${dr}`;
+
+type SortKey = "domain" | "dr" | "purchasePrice" | "sellPrice" | "expectedSellPrice" | "profit" | "rating" | "refs" | "category" | "purchasedAt" | "soldAt" | "status" | "account";
 
 interface ToastItem { id: number; message: string; isError: boolean }
 
@@ -89,6 +93,10 @@ export default function InventoryPage() {
   // Refs data (from Ahrefs Result DB) + blacklist
   const [ahrefsSummary, setAhrefsSummary] = useState<TargetSummary[]>([]);
   const [refsLoading, setRefsLoading] = useState(false);
+  // DR của chính domain (bảng domain_dr; thiếu thì API lấy Ahrefs) — tải nền như refs.
+  const [drByDomain, setDrByDomain] = useState<Map<string, number | null>>(new Map());
+  const [drLoading, setDrLoading] = useState(false);
+  const drPromiseRef = useRef<Promise<Map<string, number | null>> | null>(null);
   const [userBlacklist, setUserBlacklist] = useState<RefBlacklistEntry[]>([]);
 
   // Wayback Machine (Apify actor)
@@ -196,6 +204,30 @@ export default function InventoryPage() {
     finally { setRefsLoading(false); }
   }, []);
 
+  const loadDr = useCallback((domains: string[]) => {
+    const p = (async () => {
+      const m = new Map<string, number | null>();
+      if (!domains.length) return m;
+      setDrLoading(true);
+      try {
+        const res = await fetch("/api/domain-dr", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ domains }),
+        });
+        const data = await res.json();
+        for (const [d, v] of Object.entries((data.dr ?? {}) as Record<string, number | null>)) m.set(d, v);
+        if (data.ahrefsError) showToast(`⚠️ DR: ${data.ahrefsError}`, true);
+        else if (data.error) showToast(`⚠️ DR: ${data.error}`, true);
+      } catch { /* giữ map rỗng — cột DR hiện "—" */ }
+      finally { setDrLoading(false); }
+      setDrByDomain(m);
+      return m;
+    })();
+    drPromiseRef.current = p;
+    return p;
+  }, [showToast]);
+
   const load = useCallback(async () => {
     setLoading(true);
     let domains: string[] = [];
@@ -219,7 +251,8 @@ export default function InventoryPage() {
     setLoading(false);
     // Refs/đánh giá tải nền — bảng đã hiện, cột đánh giá/ref điền sau khi xong.
     void loadRefs(domains);
-  }, [loadRefs]);
+    void loadDr(domains);
+  }, [loadRefs, loadDr]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -511,6 +544,9 @@ export default function InventoryPage() {
       } else if (sortKey === "refs") {
         av = refsByDomain.get(a.domain)?.length ?? 0;
         bv = refsByDomain.get(b.domain)?.length ?? 0;
+      } else if (sortKey === "dr") {
+        av = drByDomain.get(a.domain) ?? -1;
+        bv = drByDomain.get(b.domain) ?? -1;
       } else {
         av = (a[sortKey as keyof InventoryEntry] ?? "") as string;
         bv = (b[sortKey as keyof InventoryEntry] ?? "") as string;
@@ -518,7 +554,7 @@ export default function InventoryPage() {
       if (typeof av === "number" && typeof bv === "number") return (av - bv) * sortDir;
       return String(av).localeCompare(String(bv)) * sortDir;
     });
-  }, [dateFiltered, searchTokens, searchSet, filterStatus, filterExpected, filterWayback, filterRating, waybackByDomain, assessByDomain, refsByDomain, accountLabel, sortKey, sortDir]);
+  }, [dateFiltered, searchTokens, searchSet, filterStatus, filterExpected, filterWayback, filterRating, waybackByDomain, assessByDomain, refsByDomain, drByDomain, accountLabel, sortKey, sortDir]);
 
   // Pagination — applied on top of `filtered`
   const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(filtered.length / pageSize)) : 1;
@@ -937,7 +973,9 @@ export default function InventoryPage() {
   // Copy (clipboard). Cùng 3 cột, cùng cách escape → dữ liệu Copy giống hệt Export.
   type RefsMap = Map<string, { domain: string; dr: number }[]>;
 
-  const buildCsvBody = useCallback((refsMap: RefsMap = refsByDomain) => {
+  type DrMap = Map<string, number | null>;
+
+  const buildCsvBody = useCallback((refsMap: RefsMap = refsByDomain, drMap: DrMap = drByDomain) => {
     const headers = ["domain", "ref_domains", "expected_sell_price"];
     // RFC 4180 — wrap in quotes if needed (chứa quote, comma, newline, hoặc semicolon
     // vì một số GSheet locale dùng ";" làm field separator).
@@ -951,7 +989,7 @@ export default function InventoryPage() {
       const refs = refsMap.get(e.domain) ?? [];
       // Dùng " | " (pipe) thay cho "; " — pipe an toàn hơn vì không phải field
       // separator của bất kỳ locale nào trong GSheet/Excel.
-      const refsCell = refs.map((r) => `${r.domain} (DR ${r.dr})`).join(" | ");
+      const refsCell = withOwnDr(drMap.get(e.domain), refs.map((r) => `${r.domain} (DR ${r.dr})`).join(" | "));
       return [
         escape(e.domain),
         forceQuote(refsCell),       // luôn quote — refs có thể chứa nhiều ký tự lạ
@@ -959,22 +997,28 @@ export default function InventoryPage() {
       ].join(",");
     });
     return [headers.join(","), ...rows].join("\r\n");
-  }, [filtered, refsByDomain]);
+  }, [filtered, refsByDomain, drByDomain]);
 
   // Build phần thân TSV (Tab-separated) cho nút Copy → dán vào Google Sheets/Excel là
   // TỰ VÀO CỘT (không cần "Tách văn bản thành cột"). Cùng 3 cột, cùng dữ liệu như
   // Export CSV; TSV không dùng quote — chỉ thay tab/xuống-dòng trong ô bằng space để
   // không vỡ hàng/cột.
-  const buildTsvBody = useCallback((refsMap: RefsMap = refsByDomain) => {
+  const buildTsvBody = useCallback((refsMap: RefsMap = refsByDomain, drMap: DrMap = drByDomain) => {
     const headers = ["domain", "ref_domains", "expected_sell_price"];
     const cell = (v: unknown) => String(v ?? "").replace(/[\t\r\n]+/g, " ").trim();
     const rows = filtered.map((e) => {
       const refs = refsMap.get(e.domain) ?? [];
-      const refsCell = refs.map((r) => `${r.domain} (DR ${r.dr})`).join(" | ");
+      const refsCell = withOwnDr(drMap.get(e.domain), refs.map((r) => `${r.domain} (DR ${r.dr})`).join(" | "));
       return [cell(e.domain), cell(refsCell), cell(e.expectedSellPrice ?? "")].join("\t");
     });
     return [headers.join("\t"), ...rows].join("\r\n");
-  }, [filtered, refsByDomain]);
+  }, [filtered, refsByDomain, drByDomain]);
+
+  // DR cho export: đang tải nền → chờ xong (không xuất thiếu cột DR).
+  const getDrMap = useCallback(async (): Promise<DrMap> => {
+    if (drPromiseRef.current) { try { return await drPromiseRef.current; } catch { /* fallthrough */ } }
+    return drByDomain;
+  }, [drByDomain]);
 
   // Lấy map refs để export. Nếu refs đã tải nền xong → dùng luôn refsByDomain. Nếu CHƯA
   // (user bấm Copy/Export ngay khi vừa mở Kho, refs còn đang tải) → fetch TƯƠI cho đúng
@@ -1004,7 +1048,8 @@ export default function InventoryPage() {
 
   const exportCsv = useCallback(async () => {
     if (!filtered.length) return;
-    const csv = buildCsvBody(await fetchRefsMap());
+    const [refsMap, drMap] = await Promise.all([fetchRefsMap(), getDrMap()]);
+    const csv = buildCsvBody(refsMap, drMap);
     // BOM (﻿) → Excel/GSheet biết là UTF-8.
     // Dòng đầu "sep=," → ép GSheet/Excel dùng comma làm field separator,
     // bất kể locale của user (rất quan trọng với GSheet ở VN/EU).
@@ -1016,14 +1061,15 @@ export default function InventoryPage() {
     a.download = `domain-inventory-${ts}.csv`;
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
     URL.revokeObjectURL(url);
-  }, [filtered, buildCsvBody, fetchRefsMap]);
+  }, [filtered, buildCsvBody, fetchRefsMap, getDrMap]);
 
   // Copy cùng dữ liệu Export CSV nhưng dạng TSV (Tab) → dán vào Google Sheets/Excel là
   // tự vào cột, không cần "Tách văn bản thành cột".
   const copyCsv = useCallback(async () => {
     if (!filtered.length) return;
     try {
-      const tsv = buildTsvBody(await fetchRefsMap());
+      const [refsMap, drMap] = await Promise.all([fetchRefsMap(), getDrMap()]);
+      const tsv = buildTsvBody(refsMap, drMap);
       await navigator.clipboard.writeText(tsv);
       setCopiedCsv(true);
       setTimeout(() => setCopiedCsv(false), 2000);
@@ -1031,7 +1077,7 @@ export default function InventoryPage() {
     } catch {
       showToast("❌ Không copy được (clipboard bị chặn)", true);
     }
-  }, [filtered, buildTsvBody, fetchRefsMap, showToast]);
+  }, [filtered, buildTsvBody, fetchRefsMap, getDrMap, showToast]);
 
   return (
     <div className="flex flex-col gap-6 p-6">
@@ -1507,6 +1553,7 @@ export default function InventoryPage() {
                     />
                   </th>
                   <SortTh label="Domain" col="domain" current={sortKey} dir={sortDir} onSort={() => handleSort("domain")} />
+                  <SortTh label="DR" col="dr" current={sortKey} dir={sortDir} onSort={() => handleSort("dr")} />
                   <SortTh label="Status" col="status" current={sortKey} dir={sortDir} onSort={() => handleSort("status")} />
                   <SortTh label="Giá mua" col="purchasePrice" current={sortKey} dir={sortDir} onSort={() => handleSort("purchasePrice")} />
                   <SortTh label="Giá dự kiến" col="expectedSellPrice" current={sortKey} dir={sortDir} onSort={() => handleSort("expectedSellPrice")} />
@@ -1569,6 +1616,13 @@ export default function InventoryPage() {
                             )}
                           </div>
                         )}
+                      </td>
+                      <td className="px-3 py-2 text-xs tabular-nums whitespace-nowrap" title="Domain Rating (Ahrefs) của chính domain">
+                        {(() => {
+                          const dr = drByDomain.get(e.domain);
+                          if (dr == null) return drLoading ? <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" /> : <span className="text-muted-foreground">—</span>;
+                          return <span className={cn("font-semibold", dr >= 30 ? "text-emerald-600 dark:text-emerald-400" : dr >= 10 ? "text-blue-600 dark:text-blue-400" : "text-muted-foreground")}>{dr}</span>;
+                        })()}
                       </td>
                       <td className="px-3 py-2">
                         <span className={cn(
@@ -1763,7 +1817,7 @@ export default function InventoryPage() {
                     </tr>
                     {wb && wbExpanded && (
                       <tr className="bg-muted/20 border-b border-border/50">
-                        <td colSpan={13} className="px-6 py-4">
+                        <td colSpan={15} className="px-6 py-4">
                           <WaybackDetail row={wb} loading={wbDetailLoading.has(e.domain)} />
                         </td>
                       </tr>
