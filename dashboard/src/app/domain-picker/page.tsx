@@ -207,6 +207,12 @@ export default function DomainPickerPage() {
       for (const p of d.pricing ?? []) m[String(p.tld).toLowerCase()] = { register: p.register, backorder: p.backorder, deposit: p.deposit };
       setPricing(m);
     }).catch(() => {});
+    // Kênh backorder (Channel 2) — cần ngay từ đầu: "Khôi phục từ DB" không chạy pipeline,
+    // thiếu boChannel thì domain BO hiện giá "—" và nút Backorder bị khoá.
+    fetch("/api/gname/channels").then((r) => r.json()).then((ch) => {
+      const c2 = (ch.channels ?? []).find((c: { channel_name: string }) => c.channel_name === "Channel 2");
+      if (c2) setBoChannel({ price: c2.price, deposit: c2.deposit, tlds: c2.tlds });
+    }).catch(() => {});
     fetch("/api/inventory").then((r) => r.json()).then((d) => {
       setOwned(new Set((Array.isArray(d) ? d : []).map((e: { domain: string }) => String(e.domain).toLowerCase())));
     }).catch(() => {});
