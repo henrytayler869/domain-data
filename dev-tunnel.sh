@@ -30,10 +30,24 @@ if [ -z "$TARGET" ]; then
 fi
 
 # 2) Đã chạy sẵn? (Caddy proxy trả 'domaindata proxy' 200 ở '/', không cần key)
-probe() { curl -s -o /dev/null -w '%{http_code}' --max-time 4 "http://localhost:$LPORT/" 2>/dev/null || echo 000; }
-if command -v curl >/dev/null 2>&1 && [ "$(probe)" != "000" ]; then
-  echo "✅ localhost:$LPORT đã phản hồi — tunnel có vẻ đang chạy rồi. Không mở thêm."
-  exit 0
+# probe in ra đúng 3 chữ số HTTP code; "000" = không kết nối được.
+# Lưu ý: khi kết nối lỗi, curl VẪN in "000" qua -w rồi mới thoát mã ≠ 0 — không được
+# nối thêm "|| echo 000" (sẽ thành "000000" ≠ "000" → báo nhầm tunnel đang chạy).
+# Dùng 127.0.0.1 (đúng địa chỉ ssh -L bind) thay vì localhost (Windows có thể thử ::1 trước).
+probe() {
+  local code
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 4 "http://127.0.0.1:$LPORT/" 2>/dev/null)"
+  case "$code" in
+    [1-5][0-9][0-9]) echo "$code" ;;
+    *) echo 000 ;;
+  esac
+}
+if command -v curl >/dev/null 2>&1; then
+  CODE="$(probe)"
+  if [ "$CODE" != "000" ]; then
+    echo "✅ localhost:$LPORT đã phản hồi (HTTP $CODE) — tunnel đang chạy rồi. Không mở thêm."
+    exit 0
+  fi
 fi
 
 echo "🔌 Mở tunnel  localhost:$LPORT → $TARGET → (VPS) 127.0.0.1:$RPORT"
