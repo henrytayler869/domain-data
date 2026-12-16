@@ -475,9 +475,7 @@ export default function ExpiredPage() {
         <div className="rounded-xl border bg-card p-4 flex flex-col gap-2">
           <p className="text-sm text-muted-foreground">Chọn file <code>final_&lt;date&gt;.csv</code> từ pipeline (hoặc kéo thả).</p>
           <input ref={fileRef} type="file" accept=".csv,text/csv" onChange={(e) => onFile(e.target.files?.[0] ?? null)} className="text-sm" />
-          {importing && <span className="text-xs text-blue-600 inline-flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" />Đang import…</span>}
-          <p className="text-[11px] text-amber-600">Lần đầu: chạy <code>dashboard/supabase/expired_candidates.sql</code> trong Supabase SQL Editor để tạo bảng.</p>
-        </div>
+          {importing && <span className="text-xs text-blue-600 inline-flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" />Đang import…</span>}        </div>
       )}
 
       {/* Stats */}

@@ -1,6 +1,6 @@
 /**
  * Expired Candidates — output của Expired Domain Pipeline (final_<date>.csv).
- * Backed by Supabase (table: expired_candidates). Xem supabase/expired_candidates.sql.
+ * Lưu ở bảng expired_candidates (Postgres trên VPS). Schema: migration/schema.sql.
  */
 
 import { supabase } from "./supabase";
