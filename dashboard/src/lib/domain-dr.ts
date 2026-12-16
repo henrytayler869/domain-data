@@ -9,12 +9,13 @@
 
 import { supabase } from "./supabase";
 import { readSettings } from "./settings";
-import { ahrefsDomainRatings, AHREFS_QUOTA_RE } from "./ahrefs-mcp";
+import { ahrefsDomainRatings, ahrefsDomainRatingsFree, AHREFS_QUOTA_RE } from "./ahrefs-mcp";
 
 export const MIN_CANDIDATE_DR = 5;
 const TABLE = "domain_dr";
 const TTL_DAYS = 30;            // DR domain rớt ít đổi → cache 30 ngày
-const AHREFS_BATCH = 100;
+const AHREFS_BATCH = 100;      // batch-analysis (trả phí, nguồn CHÍNH)
+const FREE_BATCH = 1000;       // public-domain-rating-free (miễn phí, DỰ PHÒNG)
 
 export interface DrFilterResult {
   pass: string[];               // DR ≥ MIN → được quét Wayback
@@ -72,7 +73,23 @@ export async function filterByCandidateDr(domainsIn: string[], opts: { maxLookup
         const msg = e instanceof Error ? e.message : String(e);
         ahrefsError = `Ahrefs lấy DR lỗi: ${msg.slice(0, 200)}`;
         if (AHREFS_QUOTA_RE.test(msg)) { ti++; continue; }   // hết unit → token kế
-        break;                                               // lỗi khác → để lần sau
+        break;                                               // lỗi khác → sang dự phòng
+      }
+    }
+
+    // DỰ PHÒNG: còn domain chưa có DR (API trả phí lỗi/hết unit mọi token) → endpoint DR
+    // miễn phí (0 unit). Thử lần lượt từng token; lỗi hết → domain giữ "unknown".
+    const rest = toLookup.filter((d) => !dr.has(d));
+    for (const tok of rest.length ? tokens : []) {
+      try {
+        for (let i = 0; i < rest.length; i += FREE_BATCH) {
+          const got = await ahrefsDomainRatingsFree(tok, rest.slice(i, i + FREE_BATCH));
+          await writeCache(got);
+          for (const [d, v] of got) dr.set(d, v);
+        }
+        break;
+      } catch (e) {
+        ahrefsError = `${ahrefsError ?? "Ahrefs lỗi"}; DR miễn phí cũng lỗi: ${(e instanceof Error ? e.message : String(e)).slice(0, 150)}`;
       }
     }
   }

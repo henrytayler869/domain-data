@@ -136,6 +136,29 @@ export async function ahrefsDomainRatings(token: string, domains: string[]): Pro
   return out;
 }
 
+/**
+ * DR MIỄN PHÍ (public-domain-rating-free, 0 unit, ≤1000 domain/lần) — chỉ dùng DỰ PHÒNG khi
+ * batch-analysis trả phí lỗi/hết unit. License: hiển thị DR phải ghi "Domain Rating by Ahrefs";
+ * Ahrefs có thể giới hạn/tắt endpoint này bất kỳ lúc nào. Ném lỗi nếu MCP báo lỗi.
+ */
+export async function ahrefsDomainRatingsFree(token: string, domains: string[]): Promise<Map<string, number>> {
+  if (domains.length > 1000) throw new Error("public-domain-rating-free: tối đa 1000 domain/lần");
+  const out = new Map<string, number>();
+  if (!domains.length) return out;
+  const payload = (await mcpCall(token, "public-domain-rating-free", { targets: domains }, 4)) ?? {};
+  if (payload.__error) throw new Error(`public-domain-rating-free: ${payload.__error}`);
+  const rows = (payload.domain_rating as { targets?: { target?: string; domain_rating?: number }[] } | undefined)?.targets;
+  if (!Array.isArray(rows)) throw new Error("public-domain-rating-free: response không có targets");
+  // target trả về dạng "domain.com/" → chuẩn hoá để khớp domain gửi đi.
+  const norm = (s: string) => s.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  const wanted = new Set(domains);
+  for (const r of rows) {
+    const d = norm(String(r.target ?? ""));
+    if (wanted.has(d) && typeof r.domain_rating === "number") out.set(d, Math.round(r.domain_rating));
+  }
+  return out;
+}
+
 /** Anchors (top theo refdomains). Không ném lỗi — phụ trợ cho AI. */
 export async function ahrefsAnchors(token: string, target: string): Promise<AhrefsAnchor[]> {
   try {
