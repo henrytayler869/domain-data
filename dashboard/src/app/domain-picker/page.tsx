@@ -964,8 +964,9 @@ export default function DomainPickerPage() {
           <div className="flex items-center gap-2 flex-wrap">
             <p className="text-sm font-medium">Pipeline nền</p>
             <span className={cn("text-xs inline-flex items-center gap-1", bg.healthy ? "text-emerald-600" : "text-rose-600")}>
-              {bg.healthy ? <Loader2 className="h-3 w-3 animate-spin" /> : "⚠️"}
-              {bg.healthy ? "đang chạy" : "đã dừng"} · tick gần nhất {bg.ageMin ?? "?"} phút trước (mỗi 20 phút)
+              {/* Chấm tĩnh: đây là nhịp tim cron, KHÔNG phải việc đang xử lý dở */}
+              <span className={cn("h-2 w-2 rounded-full inline-block", bg.healthy ? "bg-emerald-500" : "bg-rose-500")} />
+              {bg.healthy ? "Cron hoạt động" : "Cron đã dừng"} · tick gần nhất {bg.ageMin ?? "?"} phút trước (mỗi 20 phút)
             </span>
             {bgBuyable != null && bgBuyable > 0 && (
               <Button size="sm" variant="outline" onClick={resumeFromDb} disabled={resuming} className="ml-auto gap-1.5 h-7 text-emerald-700 border-emerald-300 hover:bg-emerald-50">
