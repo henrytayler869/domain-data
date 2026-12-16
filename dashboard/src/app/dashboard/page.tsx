@@ -39,21 +39,25 @@ export default function DashboardPage() {
   const [dateStart, setDateStart] = useState<string>("");
   const [dateEnd, setDateEnd] = useState<string>("");
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [invRes, dcWRes] = await Promise.all([
-        fetch("/api/inventory"),
-        fetch("/api/withdrawals"),
-      ]);
-      const [inv, dcW] = await Promise.all([invRes.json(), dcWRes.json()]);
-      setInventory(Array.isArray(inv) ? inv : []);
-      setDcWithdrawals(Array.isArray(dcW) ? dcW : []);
-    } catch { /* ignore */ }
-    setLoading(false);
+  // Tải dữ liệu một lần khi mở trang. `loading` khởi tạo là true nên không cần
+  // set lại trước khi fetch; mọi setState chạy sau await và bỏ qua nếu đã rời trang.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [invRes, dcWRes] = await Promise.all([
+          fetch("/api/inventory"),
+          fetch("/api/withdrawals"),
+        ]);
+        const [inv, dcW] = await Promise.all([invRes.json(), dcWRes.json()]);
+        if (cancelled) return;
+        setInventory(Array.isArray(inv) ? inv : []);
+        setDcWithdrawals(Array.isArray(dcW) ? dcW : []);
+      } catch { /* ignore */ }
+      if (!cancelled) setLoading(false);
+    })();
+    return () => { cancelled = true; };
   }, []);
-
-  useEffect(() => { load(); }, [load]);
 
   // ─── Date range ─────────────────────────────────────────────────────────────
   const dateRange = useMemo(() => {
