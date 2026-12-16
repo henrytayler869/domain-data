@@ -48,6 +48,10 @@ interface ApifyAccountView {
   id: string;
   label: string;
   actorId: string;
+  plan: "free" | "paid";
+  apifyPlanId: string | null;
+  maxConcurrentRuns: number;
+  planDetected: boolean;
   hasToken: boolean;
   tokenHint: string;
 }
@@ -561,6 +565,15 @@ export default function SettingsPage() {
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   </div>
+                </div>
+                <div className="mt-2 flex items-center gap-2 flex-wrap text-xs">
+                  <span className="text-muted-foreground">Gói (tự nhận):</span>
+                  <span className={cn("px-2 py-0.5 rounded font-medium text-white", a.plan === "free" ? "bg-amber-500" : "bg-emerald-600")}>
+                    {a.plan === "free" ? "Free" : "Trả phí"}{a.plan === "paid" && a.apifyPlanId ? ` · ${a.apifyPlanId}` : ""}
+                  </span>
+                  <span className="text-muted-foreground">
+                    tối đa {a.maxConcurrentRuns} run Wayback song song{a.planDetected ? "" : " · chưa hỏi được Apify, dùng gói lần trước"}
+                  </span>
                 </div>
                 <div className="text-xs text-muted-foreground mt-1 font-mono break-all">token {a.tokenHint || "—"} · actor {a.actorId}</div>
                 {t && (

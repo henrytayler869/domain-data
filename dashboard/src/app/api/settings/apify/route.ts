@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   readApifyConfig,
+  detectApifyPlan,
   apifyAddAccount,
   apifyUpdateAccount,
   apifySetActive,
@@ -19,12 +20,18 @@ function mask(s: string): string {
 export async function GET() {
   try {
     const cfg = await readApifyConfig();
+    // Gói tự nhận từ Apify (cache 10') — chỉ hiển thị, không chọn tay.
+    const plans = await Promise.all(cfg.accounts.map((a) => detectApifyPlan(a.token, a.plan)));
     return NextResponse.json({
       activeId: cfg.activeId,
-      accounts: cfg.accounts.map((a) => ({
+      accounts: cfg.accounts.map((a, i) => ({
         id: a.id,
         label: a.label,
         actorId: a.actorId,
+        plan: plans[i].plan,
+        apifyPlanId: plans[i].apifyPlanId,
+        maxConcurrentRuns: plans[i].maxConcurrentRuns,
+        planDetected: plans[i].detected,
         hasToken: !!a.token,
         tokenHint: mask(a.token),
       })),

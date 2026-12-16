@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { checkDomainsMany, statusOf } from "@/lib/gname";
 import { startWaybackRun, countActiveRuns } from "@/lib/apify-wayback";
+import { apifyMaxConcurrentRuns } from "@/lib/settings";
 import { createRun } from "@/lib/wayback-db";
 import { markExcluded } from "@/lib/ahrefs-db";
 import { filterByCandidateDr } from "@/lib/domain-dr";
@@ -66,7 +67,7 @@ export async function POST() {
 
     // Acquirable → Wayback (≤30 concurrent). KHÔNG gửi N8N.
     const active = await countActiveRuns();
-    const slots = Math.max(0, WB_CAP - active);
+    const slots = Math.max(0, Math.min(WB_CAP, await apifyMaxConcurrentRuns()) - active);
     // Chỉ domain DR ứng viên ≥ MIN (Ahrefs) mới quét Wayback.
     const drf = acquirable.length ? await filterByCandidateDr(acquirable) : null;
     const toDispatch = (drf?.pass ?? []).slice(0, slots * WB_BATCH);

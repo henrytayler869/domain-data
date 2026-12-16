@@ -24,7 +24,7 @@ import { readGnamePricing } from "./gname-pricing";
 import { listPendingRuns, createRun } from "./wayback-db";
 import { pollAndIngestRun } from "./wayback-poll";
 import { startWaybackRun, countActiveRuns, AI_UNAVAILABLE_RE, APIFY_LIMIT_RE } from "./apify-wayback";
-import { readSettings, ensureUsableApifyAccount, activeApifyUsable, type Settings } from "./settings";
+import { readSettings, ensureUsableApifyAccount, activeApifyUsable, apifyMaxConcurrentRuns, type Settings } from "./settings";
 import { rateDomains } from "./rating-engine";
 import { startGateJob } from "./gname-gate";
 import { readReconcileState, writeReconcileState, type CreditFlag, type ReconcileState } from "./pipeline-status";
@@ -32,7 +32,8 @@ import { filterByCandidateDr, MIN_CANDIDATE_DR } from "./domain-dr";
 
 const DR_LOOKUPS_PER_TICK = 1000;   // domain chưa có DR gọi Ahrefs tối đa / tick (~2.000 unit)
 
-const CAP = 110;                // ≤110 concurrent (chừa 18/128 slot cho build/run thử). Mỗi run xong reconciler
+// CAP (run song song) TỰ NHẬN theo gói Apify của tài khoản active: Free = 5, Trả phí = min(giới hạn Apify, 110)
+// (detectApifyPlan trong settings.ts). Ghi chú cũ cho gói trả phí: ≤110 concurrent (chừa 18/128 slot cho build/run thử). Mỗi run xong reconciler
 // phải poll + ingest JSONB nặng (content_history/problematic) → CAP=100 dồn nhiều giờ làm
 // NGHẼN Supabase (readAll Kho 2,3s→83s, query treo). Batch 5 (~35'/run) → 75 slot chỉ ~10 run
 // xong mỗi tick 5' (DB self-host VPS) → ~500 domain/giờ. 2026-10-16 nâng 110 (VPS tải 0,6/4 core, query DB ~15ms). Thấy DB chậm thì hạ lại 75.
@@ -218,7 +219,8 @@ export async function dispatchTick(opts: { waybackOnly?: boolean } = {}): Promis
   }
 
   const active = await countActiveRuns();
-  const maxRuns = waybackPaused === "apify_credit" ? 0 : Math.max(0, CAP - active); // mỗi run = 1 slot concurrency
+  const cap = await apifyMaxConcurrentRuns();
+  const maxRuns = waybackPaused === "apify_credit" ? 0 : Math.max(0, cap - active); // mỗi run = 1 slot concurrency
 
   // ── Lọc DR ứng viên ≥ MIN_CANDIDATE_DR (Ahrefs, có cache) trước khi tốn Wayback ──
   // Apify đang dừng → không gọi Ahrefs (khỏi đốt unit vô ích); domain giữ nguyên chờ.

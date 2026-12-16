@@ -157,11 +157,73 @@ export interface ApifySettings {
   apifyActorId: string;
 }
 
+// ─── Gói Apify: TỰ NHẬN Free / Trả phí ──────────────────────────────────────────
+// Hỏi Apify (/users/me → plan.id, /users/me/limits → maxConcurrentActorJobs) nên
+// không cần chọn tay: hạ xuống Free / nâng lên trả phí thì tick sau tự đổi giới hạn.
+// Số run song song = min(giới hạn Apify của tài khoản, PAID_CAP).
+export type ApifyPlan = "free" | "paid";
+const PAID_CAP = 110;            // trần của app (chừa slot cho build/run thử, tránh nghẽn DB khi ingest)
+const FREE_CAP_FALLBACK = 5;     // Apify Free cho 5 run song song
+const PLAN_TTL_MS = 10 * 60 * 1000;
+const normPlan = (p: unknown): ApifyPlan => (p === "free" ? "free" : "paid");
+const capOf = (p: ApifyPlan) => (p === "free" ? FREE_CAP_FALLBACK : PAID_CAP);
+
+export interface ApifyPlanInfo {
+  plan: ApifyPlan;
+  apifyPlanId: string | null;    // id gói phía Apify (FREE, STARTER, SCALE…)
+  maxConcurrentRuns: number;     // số run Wayback app sẽ chạy song song
+  detected: boolean;             // false = không hỏi được Apify → dùng gói đã nhận lần trước
+}
+const planCache = new Map<string, { at: number; info: ApifyPlanInfo }>();
+
+/** Nhận gói của 1 token Apify (cache 10'). Lỗi mạng/token → gói đã lưu lần trước (mặc định trả phí). */
+export async function detectApifyPlan(token: string, fallback?: ApifyPlan): Promise<ApifyPlanInfo> {
+  const fb = normPlan(fallback);
+  if (!token) return { plan: fb, apifyPlanId: null, maxConcurrentRuns: capOf(fb), detected: false };
+  const hit = planCache.get(token);
+  if (hit && Date.now() - hit.at < PLAN_TTL_MS) return hit.info;
+  try {
+    const get = (p: string) => fetch(`https://api.apify.com/v2${p}`, {
+      headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: AbortSignal.timeout(8000),
+    });
+    const [me, lim] = await Promise.all([get("/users/me"), get("/users/me/limits")]);
+    if (!me.ok) throw new Error(`users/me ${me.status}`);
+    const planId: string | null = (await me.json())?.data?.plan?.id ?? null;
+    const plan: ApifyPlan = String(planId ?? "").toUpperCase() === "FREE" ? "free" : "paid";
+    const L = lim.ok ? (await lim.json())?.data?.limits ?? {} : {};
+    const apifyMax = Number(L.maxConcurrentActorJobs ?? L.actorMaxConcurrentRuns) || null;
+    const info: ApifyPlanInfo = {
+      plan, apifyPlanId: planId,
+      maxConcurrentRuns: Math.max(1, Math.min(PAID_CAP, apifyMax ?? capOf(plan))),
+      detected: true,
+    };
+    planCache.set(token, { at: Date.now(), info });
+    return info;
+  } catch {
+    return { plan: fb, apifyPlanId: null, maxConcurrentRuns: capOf(fb), detected: false };
+  }
+}
+
+/** Số run Wayback song song tối đa theo gói (tự nhận) của tài khoản Apify đang active. */
+export async function apifyMaxConcurrentRuns(): Promise<number> {
+  const cfg = await readApifyConfig();
+  const active = cfg.accounts.find((a) => a.id === cfg.activeId) ?? cfg.accounts[0] ?? null;
+  const token = active?.token || apifyEnvDefaults().apifyToken;
+  const info = await detectApifyPlan(token, active?.plan);
+  // Nhớ gói vừa nhận → lần sau Apify không trả lời vẫn dùng đúng gói.
+  if (info.detected && active && active.plan !== info.plan) {
+    active.plan = info.plan;
+    try { await writeApifyConfig(cfg); } catch { /* không chặn dispatch */ }
+  }
+  return info.maxConcurrentRuns;
+}
+
 export interface ApifyAccount {
   id: string;
   label: string;
   token: string;           // server-side only
   actorId: string;
+  plan?: ApifyPlan;        // gói TỰ NHẬN lần gần nhất (không chọn tay)
 }
 
 export interface ApifyConfig {
@@ -183,7 +245,8 @@ export async function readApifyConfig(): Promise<ApifyConfig> {
     if (error) throw new Error(error.message);
     const v = (data?.value ?? null) as (Partial<ApifyConfig> & Partial<ApifySettings>) | null;
     if (v && Array.isArray(v.accounts)) {
-      const accounts = v.accounts.filter((a): a is ApifyAccount => !!a && !!a.id);
+      const accounts = v.accounts.filter((a): a is ApifyAccount => !!a && !!a.id)
+        .map((a) => ({ ...a, plan: normPlan(a.plan) }));
       return { accounts, activeId: v.activeId ?? accounts[0]?.id ?? null };
     }
     // Migrate shape cũ { apifyToken, apifyActorId } → 1 tài khoản
