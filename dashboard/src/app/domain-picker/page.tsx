@@ -176,6 +176,8 @@ export default function DomainPickerPage() {
   const [buyNote, setBuyNote] = useState<{ ok: boolean; msg: string } | null>(null);
   const [filterBuyRating, setFilterBuyRating] = useState<"all" | "tot" | "tb">("all");
   const [filterBuyDk, setFilterBuyDk] = useState<"all" | "dk1" | "dk2">("all");
+  const [filterBuyMode, setFilterBuyMode] = useState<"all" | "register" | "backorder">("all"); // Mua ngay / Backorder
+  const [sortBuyDr, setSortBuyDr] = useState<"none" | "desc" | "asc">("none");
   // Watchlist — domain "xem xét mua sau"
   const [watchlist, setWatchlist] = useState<WLEntry[]>([]);
   const [watchlistOpen, setWatchlistOpen] = useState(false);
@@ -349,7 +351,7 @@ export default function DomainPickerPage() {
   }, [step, buyDrKey]);
   // Bảng Bước 6 lọc theo Rating (buyList chỉ có TỐT/TB).
   const displayBuyList = useMemo(() => {
-    return buyList.filter((d) => {
+    const list = buyList.filter((d) => {
       if (filterBuyRating !== "all") {
         const r = ratings[d] ?? "";
         if (filterBuyRating === "tot" ? !r.includes("TỐT") : !r.includes("TRUNG BÌNH")) return false;
@@ -358,9 +360,20 @@ export default function DomainPickerPage() {
         const t = dkTier(d);
         if (filterBuyDk === "dk1" ? t !== "DK1" : t !== "DK2") return false;
       }
+      if (filterBuyMode !== "all" && priceOf(rdap[d]?.status, tldOf(d), pricing, boChannel).mode !== filterBuyMode) return false;
       return true;
     });
-  }, [buyList, filterBuyRating, filterBuyDk, ratings, dkTier]);
+    if (sortBuyDr === "none") return list;
+    // DR chưa có (null/đang lấy) luôn xuống cuối, bất kể chiều sort.
+    const val = (d: string) => buyDr[d] ?? null;
+    return [...list].sort((a, b) => {
+      const va = val(a), vb = val(b);
+      if (va == null && vb == null) return 0;
+      if (va == null) return 1;
+      if (vb == null) return -1;
+      return sortBuyDr === "desc" ? vb - va : va - vb;
+    });
+  }, [buyList, filterBuyRating, filterBuyDk, filterBuyMode, sortBuyDr, buyDr, rdap, pricing, boChannel, ratings, dkTier]);
   // Bảng trạng thái (step ≥ 3): ẩn domain Gname trả "registered" (đã đăng ký /
   // reserved — không mua được) khỏi view. Vẫn giữ available/backorder/premium,
   // domain đang check (status chưa có) và domain lỗi để còn theo dõi.
@@ -933,7 +946,7 @@ export default function DomainPickerPage() {
             <div className="rounded-lg border overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
-                  <tr><th className="px-3 py-2">Domain</th><th className="px-3 py-2 text-right" title="Domain Rating by Ahrefs">DR</th><th className="px-3 py-2">Rating</th><th className="px-3 py-2">Phân loại</th><th className="px-3 py-2">Ref (DK1/DK2)</th><th className="px-3 py-2">Thêm lúc</th><th className="px-3 py-2 w-24"></th></tr>
+                  <tr><th className="px-3 py-2">Domain</th><th className="px-3 py-2 text-right" title="Domain Rating by Ahrefs — bấm để sắp xếp"><button type="button" onClick={() => setSortBuyDr((p) => p === "none" ? "desc" : p === "desc" ? "asc" : "none")} className="inline-flex items-center gap-0.5 hover:text-foreground cursor-pointer">DR<span className="text-[10px]">{sortBuyDr === "desc" ? "▼" : sortBuyDr === "asc" ? "▲" : "↕"}</span></button></th><th className="px-3 py-2">Rating</th><th className="px-3 py-2">Phân loại</th><th className="px-3 py-2">Ref (DK1/DK2)</th><th className="px-3 py-2">Thêm lúc</th><th className="px-3 py-2 w-24"></th></tr>
                 </thead>
                 <tbody>
                   {watchlist.map((w) => (
@@ -1137,6 +1150,16 @@ export default function DomainPickerPage() {
                   <option value="all">Mọi ĐK</option>
                   <option value="dk1">ĐK1 · DR≥90</option>
                   <option value="dk2">ĐK2 · 70–89</option>
+                </select>
+                <select
+                  value={filterBuyMode}
+                  onChange={(e) => setFilterBuyMode(e.target.value as "all" | "register" | "backorder")}
+                  className="h-8 rounded-md border border-input bg-background px-2 text-xs cursor-pointer"
+                  title="Lọc theo cách mua: 🟢 Mua ngay (available) / 🟠 Backorder (đang rớt)"
+                >
+                  <option value="all">Mua ngay + BO</option>
+                  <option value="register">🟢 Mua ngay</option>
+                  <option value="backorder">🟠 Backorder</option>
                 </select>
                 {(() => {
                   const sel = Array.from(selectedBuy);
