@@ -267,9 +267,15 @@ async function rateViaDfs(domains: string[], creds: RateCreds, blacklist: Set<st
   }, errors);
 }
 
+/** Domain hợp lệ theo DNS: tổng ≤253 ký tự, mỗi nhãn 1–63 ký tự, có TLD chữ ≥2. */
+export function isValidDomain(d: string): boolean {
+  if (d.length > 253 || !/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/.test(d)) return false;
+  return d.split(".").every((l) => l.length >= 1 && l.length <= 63);
+}
+
 // ─── Entry: chọn nguồn (Ahrefs ưu tiên, hết credit → DFS) ────────────────────────
 export async function rateDomains(domainsRaw: string[], creds: RateCreds): Promise<RateResult> {
-  const domains = Array.from(new Set(domainsRaw.map((d) => d.trim().toLowerCase()).filter((d) => /^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/.test(d))));
+  const domains = Array.from(new Set(domainsRaw.map((d) => d.trim().toLowerCase()).filter(isValidDomain)));
   if (!domains.length) return { rated: 0, source: "none", errors: [] };
   if (!creds.openaiApiKey) return { rated: 0, source: "none", errors: ["Thiếu OpenAI API key"] };
 

@@ -25,7 +25,8 @@ import { listPendingRuns, createRun } from "./wayback-db";
 import { pollAndIngestRun } from "./wayback-poll";
 import { startWaybackRun, countActiveRuns, AI_UNAVAILABLE_RE, APIFY_LIMIT_RE } from "./apify-wayback";
 import { readSettings, ensureUsableApifyAccount, activeApifyUsable, apifyMaxConcurrentRuns, type Settings } from "./settings";
-import { rateDomains } from "./rating-engine";
+import { rateDomains, isValidDomain } from "./rating-engine";
+import { markExcluded } from "./ahrefs-db";
 import { startGateJob } from "./gname-gate";
 import { readReconcileState, writeReconcileState, type CreditFlag, type ReconcileState } from "./pipeline-status";
 import { filterByCandidateDr, MIN_CANDIDATE_DR } from "./domain-dr";
@@ -364,6 +365,14 @@ async function ratingBackfill(
   for (const d of cleanAcq) {
     if (done.has(d)) continue;         // đã có rating thật / đã check xong → bỏ qua
     if (!need.has(d)) need.set(d, null); // chưa từng gửi → cần gửi
+  }
+
+  // Domain KHÔNG hợp lệ (vd nhãn > 63 ký tự) → Ahrefs/DataForSEO luôn từ chối, sẽ kẹt
+  // trong hàng chờ mãi → tự loại trừ (như nút "Loại trừ") và bỏ khỏi backlog.
+  const invalid = [...need.keys()].filter((d) => !isValidDomain(d));
+  if (invalid.length) {
+    await markExcluded(invalid).catch(() => {});
+    for (const d of invalid) need.delete(d);
   }
 
   const backlog = need.size;
