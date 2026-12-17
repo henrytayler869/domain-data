@@ -507,7 +507,12 @@ export default function DomainPickerPage() {
       const meta: Record<string, { rating: string | null; mode: "register" | "backorder" }> = {};
       for (const d of domains) meta[d] = { rating: ratings[d] ?? null, mode: modeOf(d) };
       const res = await fetch("/api/gname/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ domains, meta, accountId: gnameAcc.accountId }) });
-      const data = await res.json();
+      const text = await res.text();
+      let data: { error?: string; results?: { domain: string; ok: boolean; msg: string }[]; totalCharged?: number };
+      try { data = JSON.parse(text); } catch {
+        // Trang lỗi HTML (Cloudflare/tunnel mất kết nối, timeout) — không biết đơn đã tới Gname chưa.
+        throw new Error(`Mất kết nối tới máy chủ (HTTP ${res.status}) — có thể tunnel đang khởi động lại. Kiểm tra Kho Domain xem đã mua chưa rồi mới bấm lại.`);
+      }
       if (!res.ok) throw new Error(data.error);
       const results: { domain: string; ok: boolean; msg: string }[] = data.results ?? [];
       const okList = results.filter((r) => r.ok);
