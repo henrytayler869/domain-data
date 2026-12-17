@@ -36,3 +36,6 @@ backups/
 # Tạo trên VPS bởi .github/scripts/install-reconcile-cron.sh
 /logs/
 /scripts/reconcile-tick.sh
+
+# Dữ liệu cục bộ (CSV xuất/nhập, bản build zip), không đưa vào git
+/data-local/
