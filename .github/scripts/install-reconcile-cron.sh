@@ -8,8 +8,8 @@
 # Chạy bằng root qua lệnh "reconcile-cron" của /usr/local/sbin/domaindata-deploy.
 set -euo pipefail
 
-# Mọi thứ của dự án nằm trong /opt/domaindata (quy ước VPS: dự án chỉ ở /opt/<tên>).
-APP_DIR="/opt/domaindata"
+# Mọi thứ của dự án nằm trong /srv/domaindata (quy ước VPS: dự án chỉ ở /srv/<tên>).
+APP_DIR="/srv/domaindata"
 TICK="$APP_DIR/scripts/reconcile-tick.sh"
 LOG_DIR="$APP_DIR/logs"
 mkdir -p "$APP_DIR/scripts" "$LOG_DIR"
@@ -20,7 +20,7 @@ set -euo pipefail
 export PATH="/usr/local/bin:/usr/bin:/bin:$PATH"
 # Tham số 1 = "wayback" → tick NHẸ (chỉ sweep + nạp slot Wayback); bỏ trống → tick đầy đủ.
 QS=""; [ "${1:-}" = "wayback" ] && QS="?only=wayback"
-CID="$(docker compose -f /opt/domaindata/dashboard/docker-compose.yml ps -q dashboard)"
+CID="$(docker compose -f /srv/domaindata/dashboard/docker-compose.yml ps -q dashboard)"
 [ -n "$CID" ] || { echo "$(date -Is) ERROR: dashboard container not found"; exit 1; }
 docker exec -i -e TICK_QS="$QS" "$CID" node <<'NODE'
 const port = process.env.PORT || 3000;
