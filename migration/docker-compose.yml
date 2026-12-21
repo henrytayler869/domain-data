@@ -1,5 +1,5 @@
-# Stack DB tự host cho DomainData — thay Supabase cloud. Chạy ở /opt/domaindata/db, join
-# mạng Docker "web" (external) để dashboard (/opt/domaindata/dashboard) thấy domaindata-proxy.
+# Stack DB tự host cho DomainData — thay Supabase cloud. Chạy ở /srv/domaindata/db, join
+# mạng Docker "web" (external) để dashboard (/srv/domaindata/dashboard) thấy domaindata-proxy.
 name: domaindata
 
 services:

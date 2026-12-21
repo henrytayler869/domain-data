@@ -1,6 +1,6 @@
 name: DB expose proxy on VPS localhost (for SSH tunnel)
 
-# Chạy tay. Chép migration/ của main vào /opt/domaindata/db rồi chạy lại proxy ở
+# Chạy tay. Chép migration/ của main vào /srv/domaindata/db rồi chạy lại proxy ở
 # 127.0.0.1:8088. Dùng khoá chỉ chạy được /usr/local/sbin/domaindata-deploy; lệnh
 # "db-expose" chọn việc này (xem deploy/domaindata-deploy.sh).
 on:

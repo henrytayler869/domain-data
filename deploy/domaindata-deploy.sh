@@ -4,11 +4,11 @@
 #
 # GitHub Actions gọi script này qua một khoá SSH chỉ được chạy đúng lệnh này (forced
 # command), không mở được shell. VPS tự kéo main bằng deploy key chỉ đọc, chép thư mục
-# dashboard/ vào /opt/domaindata/dashboard, build lại container rồi kiểm tra trang.
-# Lỗi thì quay về image trước. Phần còn lại của /opt/domaindata không bị đụng tới.
+# dashboard/ vào /srv/domaindata/dashboard, build lại container rồi kiểm tra trang.
+# Lỗi thì quay về image trước. Phần còn lại của /srv/domaindata không bị đụng tới.
 NAME=domaindata
-APP=/opt/domaindata
-DEST=/opt/domaindata/dashboard
+APP=/srv/domaindata
+DEST=/srv/domaindata/dashboard
 SRC=dashboard
 REPO=git@github-domaindata:henrytayler869/domain-data.git
 SERVICE=dashboard
@@ -18,7 +18,7 @@ EXCLUDES=(.git node_modules .next .env.local '*.log' '*.bak*')
 set -euo pipefail
 export PATH="/usr/local/bin:/usr/bin:/bin"
 MIRROR="$APP/.deploy.git"
-COMPOSE=/opt/domaindata/dashboard/docker-compose.yml
+COMPOSE=/srv/domaindata/dashboard/docker-compose.yml
 
 exec 9>"/var/lock/$NAME-deploy.lock"
 flock -w 600 9
@@ -33,12 +33,12 @@ PREV=$(cat "$APP/.deployed" 2>/dev/null || true)
 case "${SSH_ORIGINAL_COMMAND:-deploy}" in
   deploy) ;;
   db-expose)
-    # Chép migration/ của main vào /opt/domaindata/db rồi chạy lại proxy ở 127.0.0.1:8088.
+    # Chép migration/ của main vào /srv/domaindata/db rồi chạy lại proxy ở 127.0.0.1:8088.
     tmp=$(mktemp -d)
     git --git-dir="$MIRROR" archive main migration | tar -x -C "$tmp"
-    rsync -a "$tmp/migration/" /opt/domaindata/db/
+    rsync -a "$tmp/migration/" /srv/domaindata/db/
     rm -rf "$tmp"
-    cd /opt/domaindata/db
+    cd /srv/domaindata/db
     docker compose --env-file .env -f docker-compose.yml up -d proxy
     echo "===== port binding (mong đợi 127.0.0.1:8088) ====="
     docker ps --filter name=domaindata-proxy --format '{{.Names}}  {{.Ports}}'
