@@ -1,5 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkCredentials, makeSessionToken, SESSION_COOKIE } from "@/lib/auth";
+import { clientKey, lockedSeconds, recordFail, clearFails } from "@/lib/login-limit";
+
+function lockedResponse(seconds: number) {
+  return NextResponse.json(
+    { error: `Nhập sai quá nhiều lần. Thử lại sau ${Math.ceil(seconds / 60)} phút.` },
+    { status: 429, headers: { "Retry-After": String(seconds) } }
+  );
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -7,9 +15,17 @@ export async function POST(request: NextRequest) {
     if (!username || !password) {
       return NextResponse.json({ error: "Thiếu username hoặc password" }, { status: 400 });
     }
+    // Đang khoá thì từ chối trước khi so mật khẩu — kể cả mật khẩu đúng.
+    const key = clientKey(request.headers);
+    const locked = lockedSeconds(key);
+    if (locked > 0) return lockedResponse(locked);
+
     if (!checkCredentials(username, password)) {
-      return NextResponse.json({ error: "Sai username hoặc password" }, { status: 401 });
+      const left = recordFail(key);
+      if (left === 0) return lockedResponse(lockedSeconds(key));
+      return NextResponse.json({ error: `Sai username hoặc password (còn ${left} lần thử)` }, { status: 401 });
     }
+    clearFails(key);
     const token = await makeSessionToken(username);
     const res = NextResponse.json({ ok: true });
     res.cookies.set(SESSION_COOKIE, token, {
