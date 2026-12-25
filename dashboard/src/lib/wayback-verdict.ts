@@ -78,7 +78,7 @@ export function unreadableKind(m: Milestone): Unreadable | null {
 const day = (ts: string) => `${ts.slice(0, 4)}-${ts.slice(4, 6) || "01"}-${ts.slice(6, 8) || "01"}`;
 const months = (ts: string) => Number(ts.slice(0, 4)) * 12 + (Number(ts.slice(4, 6)) || 1);
 
-export function waybackVerdict(row: VerdictInput | null | undefined): VerdictResult {
+export function waybackVerdict(row: VerdictInput | null | undefined, now: Date = new Date()): VerdictResult {
   const history = (Array.isArray(row?.contentHistory) ? row!.contentHistory : [])
     .filter((m) => m && /^\d{4}/.test(String(m.timestamp ?? "")))
     .map((m) => ({ ...m, timestamp: String(m.timestamp) }));
@@ -115,16 +115,19 @@ export function waybackVerdict(row: VerdictInput | null | undefined): VerdictRes
   }
 
   const lastYear = /^\d{4}$/.test(row.lastYear ?? "") ? row.lastYear! : null;
-  if (lastYear && lastYear >= RECENT_FROM && !recent.length) {
-    reasons.push(`Có bản lưu tới ${lastYear} nhưng không đọc được mốc nào từ ${RECENT_FROM}`);
-  } else if (recent.length) {
+  if (!recent.length) {
+    // Không có bản lưu nào từ RECENT_FROM cũng là không biết, không phải sạch.
+    reasons.push(lastYear && lastYear >= RECENT_FROM
+      ? `Có bản lưu tới ${lastYear} nhưng không đọc được mốc nào từ ${RECENT_FROM}`
+      : `Không có mốc nào từ ${RECENT_FROM} (mốc đọc được cuối: ${day(latest)})`);
+  } else {
     // Khoảng trống giữa các mốc đọc được, tính cả từ mốc cuối trước RECENT_FROM.
     const before = readable.filter((ts) => ts < RECENT_FROM).at(-1);
     const chain = [...(before ? [before < `${RECENT_FROM}01` ? `${RECENT_FROM}01` : before] : []), ...recent];
-    if (lastYear && lastYear > latest.slice(0, 4)) chain.push(`${lastYear}01`);
+    chain.push(`${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, "0")}`);   // tới hôm nay
     for (let i = 1; i < chain.length; i++) {
       if (months(chain[i]) - months(chain[i - 1]) > MAX_GAP_MONTHS) {
-        reasons.push(`Không đọc được mốc nào từ ${day(chain[i - 1]).slice(0, 7)} đến ${day(chain[i]).slice(0, 7)}`);
+        reasons.push(`Không đọc được mốc nào từ ${day(chain[i - 1]).slice(0, 7)} đến ${i === chain.length - 1 ? "nay" : day(chain[i]).slice(0, 7)}`);
       }
     }
   }
