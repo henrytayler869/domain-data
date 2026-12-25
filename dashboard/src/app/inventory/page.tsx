@@ -21,10 +21,10 @@ import {
   ChevronDown,
   RefreshCw,
   AlertTriangle,
-  Activity,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { unreadableKind } from "@/lib/wayback-verdict";
 import { cn } from "@/lib/utils";
 import type { InventoryEntry } from "@/lib/inventory-db";
 import type { TargetSummary } from "@/lib/ahrefs-db";
@@ -113,23 +113,15 @@ export default function InventoryPage() {
     errorReason: string | null;
     checkedAt: string;
   };
-  type WaybackRunT = {
-    runId: string;
-    status: "READY" | "RUNNING" | "SUCCEEDED" | "FAILED" | "TIMING-OUT" | "TIMED-OUT" | "ABORTING" | "ABORTED";
-    targets: string[];
-    datasetId: string | null;
-    startedAt: string;
-    finishedAt: string | null;
-    ingestedAt: string | null;
-    error: string | null;
-  };
   const [waybackResults, setWaybackResults] = useState<WaybackRow[]>([]);
   const [waybackStarting, setWaybackStarting] = useState(false);
   const [expandedWayback, setExpandedWayback] = useState<Set<string>>(new Set());
   // Bulk chỉ tải cột nhẹ; JSONB chi tiết (content_history/problematic) lazy-load khi mở rộng.
   const [wbFullLoaded, setWbFullLoaded] = useState<Set<string>>(new Set());
   const [wbDetailLoading, setWbDetailLoading] = useState<Set<string>>(new Set());
-  const [filterWayback, setFilterWayback] = useState<"flagged" | "clean" | "unchecked">("clean");
+  const [filterWayback, setFilterWayback] = useState<HistFilter>("all");
+  // Xếp loại lịch sử (lib/wayback-verdict): "không có cờ" chưa chắc là sạch — thiếu mốc đọc được → "chưa rõ".
+  const [verdicts, setVerdicts] = useState<Map<string, HistVerdict>>(new Map());
   const [filterRating, setFilterRating] = useState<"all" | "tot" | "tb" | "rui" | "xau" | "none">("all");
   // Lọc theo tài khoản Gname đã mua: "all" | "none" (không rõ / mua nơi khác) | id tài khoản.
   const [filterAccount, setFilterAccount] = useState<string>("all");
@@ -228,33 +220,68 @@ export default function InventoryPage() {
     return p;
   }, [showToast]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    let domains: string[] = [];
+  // Xếp loại lịch sử: domain đang giữ trước, đã bán sau; chia lô để không treo request.
+  const loadVerdicts = useCallback(async (domains: string[]) => {
+    const LOT = 400;
+    for (let i = 0; i < domains.length; i += LOT) {
+      try {
+        const r = await fetch("/api/wayback/verdict", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ domains: domains.slice(i, i + LOT) }),
+        });
+        const d = await r.json();
+        if (r.ok) setVerdicts((prev) => new Map([...prev, ...Object.entries(d.verdicts as Record<string, HistVerdict>)]));
+      } catch { /* chưa có xếp loại → hiện "…", không ghi là sạch */ }
+    }
+  }, []);
+
+  // Tải dữ liệu kho; không đụng state. Phần nào lỗi thì để undefined (giữ dữ liệu cũ).
+  const fetchInventoryData = useCallback(async () => {
+    const out: {
+      entries?: InventoryEntry[];
+      domains: string[];
+      blacklist?: RefBlacklistEntry[];
+      wayback?: WaybackRow[];
+    } = { domains: [] };
     try {
       // Inventory TRƯỚC → có danh sách domain để scope Wayback (chỉ lấy wayback của
       // domain trong kho, không tải hết 6000+ dòng ~10MB/7s).
       const invData = await (await fetch("/api/inventory", { cache: "no-store" })).json();
-      const entriesArr = (Array.isArray(invData) ? invData : []) as InventoryEntry[];
-      setEntries(entriesArr);
-      domains = entriesArr.map((e) => e.domain).filter(Boolean);
+      out.entries = (Array.isArray(invData) ? invData : []) as InventoryEntry[];
+      out.domains = out.entries.map((e) => e.domain).filter(Boolean);
       // Meta còn lại + Wayback (scoped) song song.
       // Kho KHÔNG theo dõi pipeline runs (đó là việc của Domain Picker). Chỉ lấy wayback
       // results SCOPED + NHẸ cho domain đang giữ (badge flagged/clean từng domain).
       const [blData, wbResData] = await Promise.all([
         fetch("/api/ref-blacklist").then((r) => r.json()),
-        fetch("/api/wayback/results", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ targets: domains }) }).then((r) => r.json()),
+        fetch("/api/wayback/results", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ targets: out.domains }) }).then((r) => r.json()),
       ]);
-      setUserBlacklist(Array.isArray(blData) ? blData : []);
-      setWaybackResults(wbResData.rows ?? []);
+      out.blacklist = Array.isArray(blData) ? blData : [];
+      out.wayback = wbResData.rows ?? [];
     } catch { /* ignore */ }
+    return out;
+  }, []);
+
+  const applyInventoryData = useCallback((d: Awaited<ReturnType<typeof fetchInventoryData>>) => {
+    if (d.entries) setEntries(d.entries);
+    if (d.blacklist) setUserBlacklist(d.blacklist);
+    if (d.wayback) setWaybackResults(d.wayback);
     setLoading(false);
     // Refs/đánh giá tải nền — bảng đã hiện, cột đánh giá/ref điền sau khi xong.
-    void loadRefs(domains);
-    void loadDr(domains);
-  }, [loadRefs, loadDr]);
+    void loadRefs(d.domains);
+    void loadDr(d.domains);
+    const held = (d.entries ?? []).filter((e) => e.sellPrice == null).map((e) => e.domain);
+    const heldSet = new Set(held);
+    void loadVerdicts([...held, ...d.domains.filter((x) => !heldSet.has(x))]);
+  }, [loadRefs, loadDr, loadVerdicts]);
 
-  useEffect(() => { load(); }, [load]);
+  // Lần tải đầu: `loading` khởi tạo là true; chỉ setState khi dữ liệu về, bỏ qua nếu đã rời trang.
+  useEffect(() => {
+    let cancelled = false;
+    fetchInventoryData().then((d) => { if (!cancelled) applyInventoryData(d); });
+    return () => { cancelled = true; };
+  }, [fetchInventoryData, applyInventoryData]);
 
   // Refresh SCOPED + NHẸ cho vài domain (sau khi user tự bấm Check Wayback). TUYỆT ĐỐI
   // không dùng GET /api/wayback/results (readAllResults = TẤT CẢ dòng + JSONB nặng → treo).
@@ -273,8 +300,9 @@ export default function InventoryPage() {
         for (const row of fresh) m.set(row.targetDomain, row);
         return [...m.values()];
       });
+      await loadVerdicts(targets);
     } catch { /* ignore */ }
-  }, []);
+  }, [loadVerdicts]);
 
   const startWaybackCheck = useCallback(async (targets: string[]) => {
     if (!targets.length) return;
@@ -454,6 +482,16 @@ export default function InventoryPage() {
     return m;
   }, [waybackResults]);
 
+  const histOf = useCallback(
+    (domain: string) => histStatus(waybackByDomain.get(domain), verdicts.get(domain)),
+    [waybackByDomain, verdicts],
+  );
+  // Đang giữ mà lịch sử xấu → cảnh báo đầu trang (không để bộ lọc giấu mất).
+  const heldBad = useMemo(
+    () => visibleEntries.filter((e) => e.sellPrice == null && histOf(e.domain) === "bad").map((e) => e.domain),
+    [visibleEntries, histOf],
+  );
+
   // Lazy-load JSONB chi tiết (content_history/problematic) cho 1 domain khi bấm mở rộng —
   // bulk chỉ có cột nhẹ. Fetch 1 domain ~100-300ms; cache qua wbFullLoaded để khỏi tải lại.
   const loadWaybackDetail = useCallback(async (domain: string) => {
@@ -499,14 +537,7 @@ export default function InventoryPage() {
       if (filterStatus === "backorder" && !e.isBackorder) return false;
       if (filterExpected === "yes" && e.expectedSellPrice == null) return false;
       if (filterExpected === "no" && e.expectedSellPrice != null) return false;
-      {
-        const wb = waybackByDomain.get(e.domain);
-        const isFlagged = !!(wb && (wb.hasBetting || wb.hasAdult));
-        if (filterWayback === "flagged" && !isFlagged) return false;
-        // Clean = đã check + không flagged (bao gồm cả case "no snapshots / error" — vẫn coi là an toàn).
-        if (filterWayback === "clean" && !(wb && !isFlagged)) return false;
-        if (filterWayback === "unchecked" && wb) return false;
-      }
+      if (filterWayback !== "all" && histOf(e.domain) !== filterWayback) return false;
       if (filterRating !== "all") {
         const rank = ratingRank(assessByDomain.get(e.domain)?.rating ?? e.rating);
         const want = { tot: 4, tb: 3, rui: 2, xau: 1, none: 0 }[filterRating];
@@ -554,7 +585,7 @@ export default function InventoryPage() {
       if (typeof av === "number" && typeof bv === "number") return (av - bv) * sortDir;
       return String(av).localeCompare(String(bv)) * sortDir;
     });
-  }, [dateFiltered, searchTokens, searchSet, filterStatus, filterExpected, filterWayback, filterRating, waybackByDomain, assessByDomain, refsByDomain, drByDomain, accountLabel, sortKey, sortDir]);
+  }, [dateFiltered, searchTokens, searchSet, filterStatus, filterExpected, filterWayback, filterRating, histOf, assessByDomain, refsByDomain, drByDomain, accountLabel, sortKey, sortDir]);
 
   // Pagination — applied on top of `filtered`
   const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(filtered.length / pageSize)) : 1;
@@ -564,10 +595,14 @@ export default function InventoryPage() {
     [filtered, safePage, pageSize]
   );
 
-  // Reset to first page when filters/sort/search change
-  useEffect(() => {
+  // Reset to first page when filters/sort/search change. Reset ngay trong render
+  // (React khuyên dùng thay cho effect), chỉ khi khoá bộ lọc thực sự thay đổi.
+  const filterKey = JSON.stringify([search, filterStatus, filterExpected, filterWayback, datePreset, customFrom, customTo, sortKey, sortDir, pageSize]);
+  const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
+  if (prevFilterKey !== filterKey) {
+    setPrevFilterKey(filterKey);
     setPage(0);
-  }, [search, filterStatus, filterExpected, filterWayback, datePreset, customFrom, customTo, sortKey, sortDir, pageSize]);
+  }
 
   const toggleSelect = (domain: string) => {
     setSelected((prev) => {
@@ -1152,6 +1187,13 @@ export default function InventoryPage() {
         </div>
       </div>
 
+      {heldBad.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-300 bg-red-50 dark:bg-red-950/40 px-4 py-2.5 text-sm text-red-700 dark:text-red-300">
+          <span>🚨 <b>{heldBad.length}</b> domain đang giữ từng có nội dung cờ bạc / người lớn: {heldBad.slice(0, 5).join(", ")}{heldBad.length > 5 ? "…" : ""}</span>
+          <button onClick={() => { setFilterStatus("all"); setFilterWayback("bad"); }} className="underline font-medium cursor-pointer">Xem</button>
+        </div>
+      )}
+
       {/* Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="rounded-lg border bg-card px-4 py-3">
@@ -1240,13 +1282,15 @@ export default function InventoryPage() {
         </select>
         <select
           value={filterWayback}
-          onChange={(e) => setFilterWayback(e.target.value as "flagged" | "clean" | "unchecked")}
+          onChange={(e) => setFilterWayback(e.target.value as HistFilter)}
           className="h-8 rounded-md border border-input bg-background px-2 text-xs cursor-pointer"
-          title="Filter Wayback status"
+          title="Lọc theo lịch sử Wayback. Chưa rõ = đã quét nhưng thiếu mốc đọc được từ 2021 tới nay"
         >
-          <option value="clean">🟢 Clean</option>
-          <option value="flagged">🚨 Flagged</option>
-          <option value="unchecked">— Chưa check</option>
+          <option value="all">Mọi lịch sử</option>
+          <option value="clean">🟢 Lịch sử sạch</option>
+          <option value="unknown">🟡 Lịch sử chưa rõ</option>
+          <option value="bad">🚨 Lịch sử xấu</option>
+          <option value="unchecked">— Chưa quét</option>
         </select>
         <select
           value={filterRating}
@@ -1579,6 +1623,7 @@ export default function InventoryPage() {
                     <React.Fragment key={e.domain}>
                     <tr className={cn(
                       "border-b border-border/50 hover:bg-muted/20 group align-top",
+                      histOf(e.domain) === "bad" && "bg-red-50 dark:bg-red-950/30",
                       selected.has(e.domain) && "bg-blue-50/50 dark:bg-blue-950/30",
                       e.archivedAt && "opacity-60 italic"
                     )}>
@@ -1755,6 +1800,7 @@ export default function InventoryPage() {
                         <WaybackCell
                           domain={e.domain}
                           row={waybackByDomain.get(e.domain) ?? null}
+                          verdict={verdicts.get(e.domain)}
                           inFlight={false}
                           expanded={expandedWayback.has(e.domain)}
                           onToggleExpand={() => {
@@ -1818,7 +1864,7 @@ export default function InventoryPage() {
                     {wb && wbExpanded && (
                       <tr className="bg-muted/20 border-b border-border/50">
                         <td colSpan={15} className="px-6 py-4">
-                          <WaybackDetail row={wb} loading={wbDetailLoading.has(e.domain)} />
+                          <WaybackDetail row={wb} verdict={verdicts.get(e.domain)} loading={wbDetailLoading.has(e.domain)} />
                         </td>
                       </tr>
                     )}
@@ -1929,10 +1975,22 @@ function wbBadge(r: ApiErrorRow) {
   if (w) {
     if (w.hasBetting || w.hasAdult) return <span className="text-rose-600 text-xs">🚨 flagged</span>;
     if ((w.snapshotCount ?? 0) === 0) return <span className="text-amber-600 text-xs">no snap</span>;
-    return <span className="text-emerald-600 text-xs font-medium">✓ clean ({w.snapshotCount})</span>;
+    return <span className="text-emerald-600 text-xs font-medium">không thấy cờ ({w.snapshotCount})</span>;
   }
   if (r.inflight) return <span className="text-blue-600 text-xs inline-flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" />đang check</span>;
   return <span className="text-muted-foreground text-xs">— chưa check</span>;
+}
+
+// Tải danh sách domain lỗi API; không đụng state, không ném lỗi.
+async function fetchApiErrors(): Promise<{ rows: ApiErrorRow[] } | { error: unknown }> {
+  try {
+    const r = await fetch("/api/inventory/api-errors");
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    return { rows: d.rows ?? [] };
+  } catch (error) {
+    return { error };
+  }
 }
 
 function ApiErrorTab({ showToast }: { showToast: (m: string, e?: boolean) => void }) {
@@ -1944,18 +2002,29 @@ function ApiErrorTab({ showToast }: { showToast: (m: string, e?: boolean) => voi
   const [processing, setProcessing] = useState(false);
   const [search, setSearch] = useState("");
 
+  // Gán kết quả tải (danh sách hoặc lỗi) vào state.
+  const applyApiErrors = useCallback((res: { rows: ApiErrorRow[] } | { error: unknown }) => {
+    if ("rows" in res) {
+      setRows(res.rows);
+      setSelected(new Set());
+    } else {
+      showToast(`Lỗi tải: ${res.error instanceof Error ? res.error.message : ""}`, true);
+    }
+    setLoading(false);
+  }, [showToast]);
+
+  // Tải lại sau thao tác (hiện trạng thái đang tải trong lúc chờ).
   const load = useCallback(async () => {
     setLoading(true);
-    try {
-      const r = await fetch("/api/inventory/api-errors");
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error);
-      setRows(d.rows ?? []);
-      setSelected(new Set());
-    } catch (e) { showToast(`Lỗi tải: ${e instanceof Error ? e.message : ""}`, true); }
-    finally { setLoading(false); }
-  }, [showToast]);
-  useEffect(() => { load(); }, [load]);
+    applyApiErrors(await fetchApiErrors());
+  }, [applyApiErrors]);
+
+  // Lần tải đầu: `loading` khởi tạo là true; chỉ setState khi dữ liệu về, bỏ qua nếu đã rời tab.
+  useEffect(() => {
+    let cancelled = false;
+    fetchApiErrors().then((res) => { if (!cancelled) applyApiErrors(res); });
+    return () => { cancelled = true; };
+  }, [applyApiErrors]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -2047,7 +2116,7 @@ function ApiErrorTab({ showToast }: { showToast: (m: string, e?: boolean) => voi
           for (const r of filtered) { const w = r.wayback; if (w) { if (w.hasBetting || w.hasAdult) flagged++; else if ((w.snapshotCount ?? 0) === 0) nosnap++; else clean++; } else if (r.inflight) inflight++; else unchecked++; }
           return (
             <span className="text-sm text-muted-foreground">
-              {filtered.length} domain · <span className="text-emerald-600 font-medium">✓{clean} clean</span>
+              {filtered.length} domain · <span className="text-emerald-600 font-medium">{clean} không thấy cờ</span>
               {flagged > 0 && <> · <span className="text-rose-600">🚨{flagged} flagged</span></>}
               {nosnap > 0 && <> · <span className="text-amber-600">{nosnap} no-snap</span></>}
               {inflight > 0 && <> · <span className="text-blue-600">⏳{inflight} đang check</span></>}
@@ -2203,6 +2272,16 @@ function RatingBadge({ rating }: { rating: string | null }) {
 
 // ─── Wayback cell / detail (re-used by inventory) ──────────────────────────
 
+type HistVerdict = { status: "clean" | "bad" | "unknown"; reasons: string[] };
+type HistFilter = "all" | "clean" | "unknown" | "bad" | "unchecked";
+
+/** null = đang tải xếp loại. Chỉ "clean" khi server xác nhận đủ căn cứ. */
+function histStatus(row: { hasBetting: boolean; hasAdult: boolean } | undefined | null, verdict: HistVerdict | undefined): Exclude<HistFilter, "all"> | null {
+  if (!row) return "unchecked";
+  if (row.hasBetting || row.hasAdult) return "bad";
+  return verdict?.status ?? null;
+}
+
 type WaybackRowT = {
   targetDomain: string;
   snapshotCount: number | null;
@@ -2218,10 +2297,11 @@ type WaybackRowT = {
 };
 
 function WaybackCell({
-  domain, row, inFlight, expanded, onToggleExpand, onCheck, starting,
+  domain, row, verdict, inFlight, expanded, onToggleExpand, onCheck, starting,
 }: {
   domain: string;
   row: WaybackRowT | null;
+  verdict: HistVerdict | undefined;
   inFlight: boolean;
   expanded: boolean;
   onToggleExpand: () => void;
@@ -2249,36 +2329,30 @@ function WaybackCell({
     );
   }
   if (!row) return null;
-  if (row.errorReason) {
-    return (
-      <span className="text-[11px] text-amber-700 dark:text-amber-300 whitespace-nowrap" title={row.errorReason}>
-        ⚠️ {row.errorReason.slice(0, 18)}
-      </span>
-    );
-  }
-  const flagged = row.hasBetting || row.hasAdult;
+  const st = histStatus(row, verdict);
+  const why = [...(verdict?.reasons ?? []), row.errorReason].filter(Boolean).join("\n");
   return (
     <button
       onClick={onToggleExpand}
       className={cn(
         "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap hover:opacity-80 cursor-pointer",
-        flagged
-          ? "bg-red-100 dark:bg-red-950 text-red-700 dark:text-red-300 border border-red-300"
-          : "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-300"
+        st === "bad" ? "bg-red-100 dark:bg-red-950 text-red-700 dark:text-red-300 border border-red-300"
+          : st === "clean" ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-300"
+          : st === "unknown" ? "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-300"
+          : "bg-muted text-muted-foreground border border-border"
       )}
-      title={`${row.snapshotCount} snapshots · age ${row.domainAge}y · ${flagged ? "flagged" : "clean"} · click để xem chi tiết`}
+      title={`${why ? `${why}\n` : ""}${row.snapshotCount ?? 0} bản lưu · ${row.domainAge ?? 0} năm · bấm để xem chi tiết`}
     >
-      {flagged ? (
-        <>{row.hasBetting && "🎰"}{row.hasAdult && "🔞"} Flagged</>
-      ) : (
-        <>✓ {row.snapshotCount} · {row.domainAge}y</>
-      )}
+      {st === "bad" ? <>{row.hasBetting && "🎰"}{row.hasAdult && "🔞"} Xấu</>
+        : st === "clean" ? <>✓ Sạch</>
+        : st === "unknown" ? <>? Chưa rõ</>
+        : <>…</>}
       <ChevronDown className={cn("h-3 w-3 transition-transform", expanded && "rotate-180")} />
     </button>
   );
 }
 
-function WaybackDetail({ row, loading }: { row: WaybackRowT; loading?: boolean }) {
+function WaybackDetail({ row, verdict, loading }: { row: WaybackRowT; verdict?: HistVerdict; loading?: boolean }) {
   return (
     <div className="space-y-3 text-xs">
       <div className="flex flex-wrap gap-3 items-center">
@@ -2286,6 +2360,12 @@ function WaybackDetail({ row, loading }: { row: WaybackRowT; loading?: boolean }
         <span className="text-muted-foreground">{row.snapshotCount} snapshots · {row.firstYear}–{row.lastYear} · age {row.domainAge}y</span>
         <span className="text-muted-foreground">checked {new Date(row.checkedAt).toLocaleString()}</span>
       </div>
+      {verdict?.status === "unknown" && (
+        <div className="text-amber-700 dark:text-amber-300">
+          <b>Chưa rõ:</b> {verdict.reasons.join("; ")}.{" "}
+          <a href={`https://web.archive.org/web/2021*/${row.targetDomain}`} target="_blank" rel="noopener noreferrer" className="underline">Soi trên Wayback ↗</a>
+        </div>
+      )}
       {loading && (
         <p className="text-muted-foreground italic flex items-center gap-1.5"><Loader2 className="h-3 w-3 animate-spin" /> Đang tải chi tiết…</p>
       )}
@@ -2320,7 +2400,7 @@ function WaybackDetail({ row, loading }: { row: WaybackRowT; loading?: boolean }
             {row.contentHistory.map((h, i) => (
               <div key={i} className="flex gap-2 items-start">
                 <span className="font-mono text-muted-foreground w-12 shrink-0">{h.year}</span>
-                <span className={cn("w-2 h-2 rounded-full mt-1.5 shrink-0", (h.hasBetting || h.hasAdult) ? "bg-red-500" : "bg-emerald-500")} />
+                <span className={cn("w-2 h-2 rounded-full mt-1.5 shrink-0", (h.hasBetting || h.hasAdult) ? "bg-red-500" : unreadableKind(h) ? "bg-amber-400" : "bg-emerald-500")} title={unreadableKind(h) ? "Không đọc được nội dung thật của trang" : undefined} />
                 <span className="flex-1">{h.summary}</span>
               </div>
             ))}
