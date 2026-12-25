@@ -19,6 +19,8 @@ permissions:
 
 jobs:
   deploy:
+    # Chỉ repo chính deploy; bản sao kengnam không có secret VPS nên bỏ qua.
+    if: github.repository == 'henrytayler869/domain-data'
     runs-on: ubuntu-latest
     environment: production
     steps:
