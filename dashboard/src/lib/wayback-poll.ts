@@ -5,13 +5,12 @@
  *
  * Idempotent: run đã SUCCEEDED + ingest thì bỏ qua. Khi SUCCEEDED lần đầu → fetch
  * dataset, upsert wayback_results, auto-loại domain flagged (betting/adult) và
- * no-snapshot khỏi picker (target_assessment) + Domain Drop (expired_candidates).
+ * no-snapshot khỏi picker (target_assessment).
  */
 
 import { getWaybackRunStatus, fetchWaybackResults } from "./apify-wayback";
 import { getRun, updateRun, upsertResults, type WaybackRunRow } from "./wayback-db";
 import { markExcluded, downgradeFlaggedRatings } from "./ahrefs-db";
-import { excludeFlagged } from "./expired-db";
 
 export interface RunIngest {
   count: number;
@@ -63,7 +62,6 @@ export async function pollAndIngestRun(runId: string): Promise<PollResult> {
     if (toExclude.length > 0) {
       const ex = await markExcluded(toExclude);
       autoExcluded = ex.count;
-      await excludeFlagged(toExclude);
     }
     await updateRun(runId, { ingested_at: new Date().toISOString() });
     ingested = { count, autoExcluded, autoExcludedDomains: toExclude, flaggedCount: flagged.length, noSnapshotCount: noSnapshot.length };

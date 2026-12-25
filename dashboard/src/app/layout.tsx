@@ -17,7 +17,7 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: "DomainRadar",
-  description: "Namecheap marketplace domain scraper & trend tracker",
+  description: "Chọn, kiểm tra và quản lý kho domain",
 };
 
 export default function RootLayout({
