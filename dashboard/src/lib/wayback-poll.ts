@@ -10,7 +10,7 @@
 
 import { getWaybackRunStatus, fetchWaybackResults } from "./apify-wayback";
 import { getRun, updateRun, upsertResults, type WaybackRunRow } from "./wayback-db";
-import { markExcluded } from "./ahrefs-db";
+import { markExcluded, downgradeFlaggedRatings } from "./ahrefs-db";
 import { excludeFlagged } from "./expired-db";
 
 export interface RunIngest {
@@ -49,6 +49,7 @@ export async function pollAndIngestRun(runId: string): Promise<PollResult> {
     const flagged = items
       .filter((it) => it.hasBetting || it.hasAdult)
       .map((it) => it.domain.toLowerCase().trim());
+    await downgradeFlaggedRatings(flagged);
     // no-snapshot = actor báo "No snapshots found" hoặc snapshotCount=0. Lỗi THẬT
     // (rate-limit/timeout) thì KHÔNG loại, để review/thử lại tay.
     const noSnapshot = items

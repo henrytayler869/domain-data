@@ -4,7 +4,9 @@
  */
 
 import { supabase } from "./supabase";
-import { normalizeRating } from "./rating-normalize";
+import { readFlagged } from "./wayback-db";
+import { capRating } from "./wayback-verdict";
+import { normalizeRating, RATING } from "./rating-normalize";
 
 const TABLE = "ahrefs_results";
 const ASSESS_TABLE = "target_assessment";
@@ -285,10 +287,11 @@ export async function upsertAssessments(
   const before = countBefore ?? 0;
 
   const BATCH = 500;
+  const flagged = await readFlagged(rows.map((r) => r.targetDomain));   // có cờ bạc/người lớn → không cho TỐT/TRUNG BÌNH
   for (let i = 0; i < rows.length; i += BATCH) {
     const slice = rows.slice(i, i + BATCH).map((r) => ({
       target_domain: r.targetDomain.toLowerCase().trim(),
-      rating: normalizeRating(r.rating),   // "✅ TỐI" → "✅ TỐT"… (xem rating-normalize.ts)
+      rating: capRating(normalizeRating(r.rating), flagged.has(r.targetDomain.toLowerCase().trim())),   // "✅ TỐI" → "✅ TỐT"… (xem rating-normalize.ts)
       category: r.category?.trim() || null,
       detail: r.detail?.trim() || null,
       updated_at: new Date().toISOString(),
@@ -299,6 +302,17 @@ export async function upsertAssessments(
   const { count: countAfter } = await sb.from(ASSESS_TABLE).select("*", { count: "exact", head: true });
   const total = countAfter ?? 0;
   return { added: total - before, total };
+}
+
+/** Domain vừa bị gắn cờ mà đã có rating TỐT/TRUNG BÌNH từ trước → hạ xuống XẤU. */
+export async function downgradeFlaggedRatings(domains: string[]): Promise<void> {
+  const targets = Array.from(new Set(domains.map((d) => d.toLowerCase().trim()).filter(Boolean)));
+  const CHUNK = 150;
+  for (let i = 0; i < targets.length; i += CHUNK) {
+    const { error } = await supabase().from(ASSESS_TABLE).update({ rating: RATING.XAU })
+      .in("target_domain", targets.slice(i, i + CHUNK)).or("rating.ilike.%TỐT%,rating.ilike.%TRUNG BÌNH%");
+    if (error) throw new Error(error.message);
+  }
 }
 
 export async function listCheckedTargets(): Promise<string[]> {

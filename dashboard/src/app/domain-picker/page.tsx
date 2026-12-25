@@ -183,6 +183,7 @@ export default function DomainPickerPage() {
   const [filterBuyRating, setFilterBuyRating] = useState<"all" | "tot" | "tb">("all");
   const [filterBuyDk, setFilterBuyDk] = useState<"all" | "dk1" | "dk2">("all");
   const [filterBuyMode, setFilterBuyMode] = useState<"all" | "register" | "backorder">("all"); // Mua ngay / Backorder
+  const [filterBuyHist, setFilterBuyHist] = useState<"all" | "clean" | "unknown">("all"); // lịch sử Wayback
   const [sortBuyDr, setSortBuyDr] = useState<"none" | "desc" | "asc">("none");
   // Watchlist — domain "xem xét mua sau"
   const [watchlist, setWatchlist] = useState<WLEntry[]>([]);
@@ -364,6 +365,21 @@ export default function DomainPickerPage() {
     })();
     return () => { cancelled = true; };
   }, [step, buyDrKey]);
+  // Lịch sử Wayback có đủ căn cứ gọi là sạch không ("chưa rõ" = mốc gần đây không đọc được).
+  const [verdicts, setVerdicts] = useState<Record<string, { status: "clean" | "bad" | "unknown"; reasons: string[] }>>({});
+  const verdictKey = buyList.filter((d) => !(d in verdicts)).sort().join(",");
+  useEffect(() => {
+    if (step !== 6 || !verdictKey) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/wayback/verdict", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ domains: verdictKey.split(",") }) });
+        const data = await res.json();
+        if (!cancelled && res.ok) setVerdicts((p) => ({ ...p, ...data.verdicts }));
+      } catch { /* giữ "…" */ }
+    })();
+    return () => { cancelled = true; };
+  }, [step, verdictKey]);
   // Bảng Bước 6 lọc theo Rating (buyList chỉ có TỐT/TB).
   const displayBuyList = useMemo(() => {
     const list = buyList.filter((d) => {
@@ -376,6 +392,7 @@ export default function DomainPickerPage() {
         if (filterBuyDk === "dk1" ? t !== "DK1" : t !== "DK2") return false;
       }
       if (filterBuyMode !== "all" && priceOf(rdap[d]?.status, tldOf(d), pricing, boChannel).mode !== filterBuyMode) return false;
+      if (filterBuyHist !== "all" && (verdicts[d]?.status === "clean" ? "clean" : "unknown") !== filterBuyHist) return false;
       return true;
     });
     if (sortBuyDr === "none") return list;
@@ -388,7 +405,7 @@ export default function DomainPickerPage() {
       if (vb == null) return -1;
       return sortBuyDr === "desc" ? vb - va : va - vb;
     });
-  }, [buyList, filterBuyRating, filterBuyDk, filterBuyMode, sortBuyDr, buyDr, rdap, pricing, boChannel, ratings, dkTier]);
+  }, [buyList, filterBuyRating, filterBuyDk, filterBuyMode, filterBuyHist, verdicts, sortBuyDr, buyDr, rdap, pricing, boChannel, ratings, dkTier]);
   // Bảng trạng thái (step ≥ 3): ẩn domain Gname trả "registered" (đã đăng ký /
   // reserved — không mua được) khỏi view. Vẫn giữ available/backorder/premium,
   // domain đang check (status chưa có) và domain lỗi để còn theo dõi.
@@ -1192,6 +1209,16 @@ export default function DomainPickerPage() {
                   <option value="register">🟢 Mua ngay</option>
                   <option value="backorder">🟠 Backorder</option>
                 </select>
+                <select
+                  value={filterBuyHist}
+                  onChange={(e) => setFilterBuyHist(e.target.value as "all" | "clean" | "unknown")}
+                  className="h-8 rounded-md border border-input bg-background px-2 text-xs cursor-pointer"
+                  title="Lọc theo lịch sử Wayback: đủ căn cứ là sạch / chưa rõ (mốc gần đây không đọc được)"
+                >
+                  <option value="all">Mọi lịch sử</option>
+                  <option value="clean">Lịch sử sạch</option>
+                  <option value="unknown">Lịch sử chưa rõ</option>
+                </select>
                 {(() => {
                   const sel = Array.from(selectedBuy);
                   const modeOf = (d: string) => priceOf(rdap[d]?.status, tldOf(d), pricing, boChannel).mode;
@@ -1219,7 +1246,7 @@ export default function DomainPickerPage() {
               <div className="rounded-lg border overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
-                    <tr><th className="px-3 py-2 w-8"></th><th className="px-3 py-2">Domain</th><th className="px-3 py-2 text-right" title="Domain Rating by Ahrefs — bấm để sắp xếp"><button type="button" onClick={() => setSortBuyDr((p) => p === "none" ? "desc" : p === "desc" ? "asc" : "none")} className="inline-flex items-center gap-0.5 hover:text-foreground cursor-pointer">DR<span className="text-[10px]">{sortBuyDr === "desc" ? "▼" : sortBuyDr === "asc" ? "▲" : "↕"}</span></button></th><th className="px-3 py-2">Rating</th><th className="px-3 py-2">Phân loại</th><th className="px-3 py-2">Ref (DK1/DK2)</th><th className="px-3 py-2">Giá</th></tr>
+                    <tr><th className="px-3 py-2 w-8"></th><th className="px-3 py-2">Domain</th><th className="px-3 py-2 text-right" title="Domain Rating by Ahrefs — bấm để sắp xếp"><button type="button" onClick={() => setSortBuyDr((p) => p === "none" ? "desc" : p === "desc" ? "asc" : "none")} className="inline-flex items-center gap-0.5 hover:text-foreground cursor-pointer">DR<span className="text-[10px]">{sortBuyDr === "desc" ? "▼" : sortBuyDr === "asc" ? "▲" : "↕"}</span></button></th><th className="px-3 py-2" title="Lịch sử Wayback — rê chuột vào nhãn để xem lý do">Lịch sử</th><th className="px-3 py-2">Rating</th><th className="px-3 py-2">Phân loại</th><th className="px-3 py-2">Ref (DK1/DK2)</th><th className="px-3 py-2">Giá</th></tr>
                   </thead>
                   <tbody>
                     {displayBuyList.map((d) => (
@@ -1227,6 +1254,7 @@ export default function DomainPickerPage() {
                         <td className="px-3 py-1.5"><input type="checkbox" checked={selectedBuy.has(d)} onChange={() => setSelectedBuy((p) => { const n = new Set(p); if (n.has(d)) n.delete(d); else n.add(d); return n; })} /></td>
                         <td className="px-3 py-1.5 font-medium"><a href={`https://${d}`} target="_blank" rel="noreferrer" className="hover:underline">{d}</a></td>
                         <td className="px-3 py-1.5 text-xs text-right tabular-nums">{!(d in buyDr) ? <span className="text-muted-foreground">…</span> : buyDr[d] == null ? <span className="text-muted-foreground">—</span> : <span className={cn("font-medium", (buyDr[d] ?? 0) < 5 && "text-rose-600")}>{buyDr[d]}</span>}</td>
+                        <td className="px-3 py-1.5 text-xs whitespace-nowrap" title={verdicts[d]?.reasons.join("\n") || undefined}>{!verdicts[d] ? <span className="text-muted-foreground">…</span> : verdicts[d].status === "clean" ? <span className="text-emerald-700">Sạch</span> : verdicts[d].status === "bad" ? <span className="text-rose-600 font-medium">Xấu</span> : <span className="text-amber-600 font-medium underline decoration-dotted cursor-help">Chưa rõ</span>}</td>
                         <td className="px-3 py-1.5 text-xs">{(ratings[d] ?? "").includes("TỐT") ? <span className="text-emerald-700 font-medium">✅ TỐT</span> : <span className="text-amber-600">⚠️ TRUNG BÌNH</span>}</td>
                         <td className="px-3 py-1.5 text-xs max-w-[180px] truncate" title={categories[d] ?? ""}>{categories[d] ?? "—"}</td>
                         <td className="px-3 py-1.5 text-xs text-muted-foreground max-w-[340px]" title={(cleanRefsByDomain.get(d) ?? []).map((r) => `${r.domain} (DR ${r.dr})`).join("; ")}>

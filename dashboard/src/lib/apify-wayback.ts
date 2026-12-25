@@ -67,6 +67,10 @@ export interface WaybackResultItem {
   contentHistory: Array<{
     year: string;
     timestamp: string;
+    /** Actor bản mới: loại trang, các mốc trùng nội dung, đích chuyển hướng. */
+    pageType?: string;
+    seen?: string[];
+    redirectedTo?: string | null;
     summary: string;
     hasBetting: boolean;
     hasAdult: boolean;

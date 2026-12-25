@@ -159,6 +159,20 @@ export async function readResultsForLight(targetsRaw: string[]): Promise<Wayback
   return out.map(rowToResult);
 }
 
+/** Domain nào trong danh sách đã bị gắn cờ cờ bạc / người lớn. */
+export async function readFlagged(targetsRaw: string[]): Promise<Set<string>> {
+  const targets = Array.from(new Set(targetsRaw.map((t) => t.toLowerCase().trim()).filter(Boolean)));
+  const out = new Set<string>();
+  const CHUNK = 150;
+  for (let i = 0; i < targets.length; i += CHUNK) {
+    const { data, error } = await supabase().from(RESULTS_TABLE).select("target_domain")
+      .in("target_domain", targets.slice(i, i + CHUNK)).or("has_betting.is.true,has_adult.is.true");
+    if (error) throw new Error(error.message);
+    for (const r of data ?? []) out.add(String((r as { target_domain: string }).target_domain));
+  }
+  return out;
+}
+
 export interface CheckedDomain { domain: string; flagged: boolean; noSnapshot: boolean }
 
 /**
