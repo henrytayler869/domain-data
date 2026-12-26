@@ -1,5 +1,5 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { denyUnlessInternal } from "@/lib/internal-auth";
 import { readResultsFor } from "@/lib/wayback-db";
 import { readAssessmentsFor } from "@/lib/ahrefs-db";
 import { isValidDomain } from "@/lib/rating-engine";
@@ -18,20 +18,9 @@ export const dynamic = "force-dynamic";
  * KHÔNG bao giờ kích hoạt quét / gọi API tốn tiền. Tên chưa từng quét → status "unknown".
  */
 
-const sha = (s: string) => createHash("sha256").update(s).digest();
-
 export async function GET(request: NextRequest) {
-  if (request.headers.has("cf-connecting-ip") || request.headers.has("cf-ray")) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
-  }
-  const expected = process.env.DOMAIN_CHECK_TOKEN ?? "";
-  if (expected.length < 32) {
-    return NextResponse.json({ error: "DOMAIN_CHECK_TOKEN chưa cấu hình trên server" }, { status: 503 });
-  }
-  const token = /^bearer (.+)$/i.exec(request.headers.get("authorization") ?? "")?.[1].trim() ?? "";
-  if (!timingSafeEqual(sha(token), sha(expected))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const denied = denyUnlessInternal(request, "DOMAIN_CHECK_TOKEN");
+  if (denied) return denied;
 
   const domain = (request.nextUrl.searchParams.get("domain") ?? "")
     .trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[/?#].*$/, "").replace(/^www\./, "").replace(/\.$/, "");

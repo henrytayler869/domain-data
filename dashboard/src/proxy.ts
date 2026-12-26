@@ -21,8 +21,8 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // Apply to everything except: /login, /api/auth/*, /api/n8n/* (token-authed
-  // endpoints for external automation), /api/check (khoá riêng, chỉ đọc), Next.js internals, and static files.
+  // endpoints for external automation), /api/check và /api/profiles (khoá riêng, chỉ đọc), Next.js internals, and static files.
   matcher: [
-    "/((?!login|api/auth|api/n8n|api/check$|_next/static|_next/image|favicon\\.ico|robots\\.txt|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|woff2?|ttf|css|js|map)$).*)",
+    "/((?!login|api/auth|api/n8n|api/check$|api/profiles$|_next/static|_next/image|favicon\\.ico|robots\\.txt|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|woff2?|ttf|css|js|map)$).*)",
   ],
 };

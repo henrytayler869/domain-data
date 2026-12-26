@@ -83,6 +83,22 @@ async function gnamePost(
   return (await res.json()) as GnameEnvelope;
 }
 
+export interface GnameOwnedDomain { domain: string; registrar: string | null; expiresAt: string | null; group: string | null }
+
+/** Mọi domain đang có trong 1 tài khoản Gname (đọc từng trang 100 tên). */
+export async function listOwnedDomains(account: GnameAccountRef): Promise<GnameOwnedDomain[]> {
+  const out: GnameOwnedDomain[] = [];
+  for (let page = 1; page <= 100; page++) {
+    const r = await gnamePost("/api/domain/list", { page: String(page), limit: "100" }, 30_000, account);
+    if (r.code !== 1) throw new Error(`Gname domain/list: ${r.msg}`);
+    const rows = (Array.isArray(r.data) ? r.data : []) as { ym?: string; zcs?: string; dqsj?: string; fzstr?: string }[];
+    for (const x of rows) if (x.ym) out.push({ domain: x.ym.toLowerCase(), registrar: x.zcs || null, expiresAt: x.dqsj?.slice(0, 10) || null, group: x.fzstr || null });
+    if (rows.length < 100) return out;
+    await new Promise((res) => setTimeout(res, 1200));   // Gname giới hạn tần suất
+  }
+  throw new Error("Gname domain/list: quá 100 trang");
+}
+
 export interface GnameRegisterResult {
   domain: string;
   ok: boolean;

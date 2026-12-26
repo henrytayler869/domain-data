@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { dispatchTick } from "@/lib/wayback-dispatch";
+import { refreshProfiles } from "@/lib/domain-profile-db";
 
 /**
  * POST /api/n8n/wayback-dispatch
@@ -22,7 +23,9 @@ export async function POST(request: NextRequest) {
     // ?only=wayback → tick nhẹ (cron 5'): chỉ sweep + nạp slot Wayback, bỏ rating/Gname.
     const waybackOnly = request.nextUrl.searchParams.get("only") === "wayback";
     const summary = await dispatchTick({ waybackOnly });
-    return NextResponse.json({ ok: true, ...summary });
+    // Hồ sơ cho Niche Builder: phân loại tên mới giữ / vừa quét lại. Lỗi không làm hỏng tick.
+    const profiles = waybackOnly ? undefined : await refreshProfiles({ limit: 10 }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
+    return NextResponse.json({ ok: true, ...summary, profiles });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "Unknown error" }, { status: 500 });
   }

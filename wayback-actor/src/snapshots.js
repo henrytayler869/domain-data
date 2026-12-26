@@ -89,6 +89,7 @@ export function extractPage(html) {
     const code = $('script').map((_, el) => $(el).text()).get().join('\n');
     for (const m of code.matchAll(/location(?:\.href)?\s*(?:=|\.replace\(|\.assign\()\s*["']([^"']+)["']/g)) links.add(m[1]);
     const title = $('title').first().text().trim();
+    const lang = ($('html').attr('lang') || '').trim().slice(0, 20) || null;
     const meta = $('meta[name="description"]').attr('content') || '';
     $('script,style,noscript,template').remove();
     const bodyText = `${meta} ${$('body').text()}`.replace(/\s+/g, ' ').trim().slice(0, 5000);
@@ -99,7 +100,7 @@ export function extractPage(html) {
         for (const m of code.matchAll(/https?:\/\/[^\s"'`<>\\)]+/g)) if (/\.[a-z0-9-]{2,}$/.test(hostOf(m[0])) && !NOT_TARGET.test(hostOf(m[0]))) links.add(m[0]);
         for (const m of code.matchAll(/["'](\/[^"'\s]*\b(?:register|reg|signup|agent)\b[^"'\s]*[?&=][^"'\s]*)["']/gi)) links.add(m[1]);
     }
-    return { title, bodyText, jump, parked, links: [...links].filter((l) => l && !/^(about:|javascript:)/i.test(l)).slice(0, 10) };
+    return { title, lang, bodyText, jump, parked, links: [...links].filter((l) => l && !/^(about:|javascript:)/i.test(l)).slice(0, 10) };
 }
 
 /**
@@ -136,9 +137,9 @@ export async function readSnapshot({ original, timestamp, request, maxHops = 6 }
             url = `https://web.archive.org/web/${nextTs}id_/${target}`;
             continue;
         }
-        const { title, bodyText, links, jump, parked } = extractPage(decodeHtml(res.body, h['content-type']));
+        const { title, lang, bodyText, links, jump, parked } = extractPage(decodeHtml(res.body, h['content-type']));
         const redirectedTo = away();
-        const out = { success: true, title, redirectedTo, snapshotUrl };
+        const out = { success: true, title, lang, redirectedTo, snapshotUrl };
         out.bodyText = [redirectedTo && `[Redirects to: ${redirectedTo}]`, links.length && `[Embedded/redirect URLs: ${links.join(' , ')}]`, bodyText].filter(Boolean).join(' ');
         if (isArchivePage(title, bodyText)) return { ...out, title: '', bodyText: redirectedTo ? `[Redirects to: ${redirectedTo}]` : '', pageType: redirectedTo ? 'redirect' : 'archive' };
         if (res.statusCode >= 400) return { ...out, pageType: redirectedTo ? 'redirect' : 'error' };

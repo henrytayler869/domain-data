@@ -723,6 +723,9 @@ await Actor.main(async () => {
                         seen: [...snapshot.seen],
                         pageType: content.pageType === 'site' ? aiType : content.pageType,
                         redirectedTo: content.redirectedTo ?? null,
+                        // Cho hồ sơ domain (chủ đề, ngôn ngữ site cũ).
+                        title: (content.title || '').slice(0, 200) || null,
+                        lang: content.lang ?? null,
                         summary: analysis.summary || 'No summary available',
                         hasBetting: analysis.hasBetting,
                         hasAdult: analysis.hasAdult,

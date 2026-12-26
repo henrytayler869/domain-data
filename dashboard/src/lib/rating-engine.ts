@@ -19,6 +19,7 @@ import { resolveRefDr } from "./ref-dr";
 import { upsertRows, upsertAssessments } from "./ahrefs-db";
 import { RATING } from "./rating-normalize";
 import { analyzeAnchors, resolveAnchorQuality, type AnchorIn, type AnchorQuality } from "./anchor-analysis";
+import { saveAnchors } from "./domain-profile-db";
 import { ahrefsCreditOk, ahrefsRefDomains, ahrefsAnchors, AHREFS_QUOTA_RE } from "./ahrefs-mcp";
 
 const DFS_REFDOMAINS = "https://api.dataforseo.com/v3/backlinks/referring_domains/live";
@@ -133,6 +134,10 @@ async function writeRating(domain: string, matched: Ref[], r: { rating: string; 
   await upsertAssessments([{ targetDomain: domain, rating: r.rating, category: r.category, detail: r.detail, excludedAt: null }]);
 }
 
+// Giữ anchor cho hồ sơ domain; lỗi chỉ log, không ảnh hưởng chấm rating.
+const keepAnchors = (domain: string, anchors: AnchorIn[], source: "ahrefs" | "dataforseo") =>
+  saveAnchors(domain, anchors, source).catch((e) => console.error(`[rating] saveAnchors ${domain}: ${e instanceof Error ? e.message : e}`));
+
 // Domain bị hoãn sang nguồn khác (không phải lỗi, không đếm là đã chấm).
 class SkipDomain extends Error {}
 
@@ -184,6 +189,7 @@ async function rateViaAhrefs(domains: string[], token: string, apiKey: string, b
     }
     const r = await decide(apiKey, domain, matched, anchors, apiError);
     await writeRating(domain, matched, r);
+    await keepAnchors(domain, anchors, "ahrefs");
   }, errors);
   return { rated, leftover };
 }
@@ -264,6 +270,7 @@ async function rateViaDfs(domains: string[], creds: RateCreds, blacklist: Set<st
     const plain: Ref[] = matched.map((m) => ({ domain: m.domain, dr: m.dr }));
     const r = await decide(creds.openaiApiKey, domain, plain, anchors, apiError);
     await writeRating(domain, plain, r);
+    await keepAnchors(domain, anchors, "dataforseo");
   }, errors);
 }
 

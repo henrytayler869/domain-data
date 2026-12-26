@@ -13,6 +13,9 @@ services:
     restart: unless-stopped
     expose:
       - 3000
+    # Chỉ nghe trong VPS: Niche Builder chạy thẳng trên máy chủ gọi /api/profiles qua cổng này.
+    ports:
+      - "127.0.0.1:3010:3000"
     env_file:
       - .env.local
     environment:
