@@ -59,11 +59,11 @@ const UNREADABLE_LABEL: Record<Unreadable, string> = {
 // Tóm tắt do AI viết bằng tiếng Anh; thứ tự quan trọng (khớp đầu tiên thắng).
 const PATTERNS: [Unreadable, RegExp][] = [
   ["archive", /wayback machine|internet archive|archived page/i],
-  ["redirect", /\bredirect(s|ed|ing)?\b/i],
+  ["redirect", /\bredirect(s|ed|ing|ion|ions)?\b/i],
   ["expired", /\b(domain( name)?|website|site)\b[^.]{0,40}\b(expired|expiration)\b|\bexpired domain\b/i],
   ["error", /\berror (page|message)\b|\b404\b|\b403 forbidden\b|page not found|site is not found|cannot be displayed|(currently|temporarily) unavailable|website is unavailable|\bsuspended\b|suspension of a domain|server error/i],
-  ["parked", /\bparked\b|coming soon|under construction|\bplaceholder\b|domain purchasing|domain(?: name)? (?:is )?(?:listed )?for sale|for-sale domain/i],
-  ["empty", /marked as '?n\/a|not available for analysis|could not determine|cannot be determined|absence of text|(content|text) is empty|does not contain any discernible|javascript (is required|needs to be enabled)|does not provide (any|sufficient) (information|content)/i],
+  ["parked", /\bparked\b|coming soon|under construction|\bplaceholder\b|domain purchasing|domain(?: name)? (?:is )?(?:listed )?for sale|for-sale domain|domain (?:registration|sales?|purchase|auctions?|registrar)\b|cloudflare registrar|\bnamecheap\b/i],
+  ["empty", /marked as '?n\/a|not available for analysis|could not determine|cannot be determined|absence of text|(content|text) is empty|does not contain any discernible|javascript (is required|needs to be enabled)|does not provide (any|sufficient) (information|content)|\bverification (message|page)\b/i],
 ];
 
 /** null = đọc được nội dung thật của trang. */
@@ -104,15 +104,17 @@ export function waybackVerdict(row: VerdictInput | null | undefined, now: Date =
   const reasons: string[] = [];
   // Mốc không đọc được nằm trong giai đoạn gần đây = không biết trang lúc đó là gì.
   const blind = history.filter((m) => m.timestamp >= RECENT_FROM && unreadableKind(m));
-  const archive = blind.filter((m) => ["archive", "redirect"].includes(unreadableKind(m)!));
+  const redirect = blind.filter((m) => unreadableKind(m) === "redirect");
+  const archive = blind.filter((m) => unreadableKind(m) === "archive");
   const tail = blind.filter((m) => m.timestamp > latest);
-  if (archive.length) reasons.push(`${archive.length} mốc từ ${RECENT_FROM} chấm nhầm ${UNREADABLE_LABEL.archive} hoặc ${UNREADABLE_LABEL.redirect}`);
+  // Chuyển hướng nêu đầu tiên: domain bị bỏ rồi trỏ sang nhà cái / trang người lớn thường lộ ra ở đây.
+  if (redirect.length) {
+    const at = [...new Set(redirect.map((m) => day(m.timestamp).slice(0, 7)))].sort();
+    reasons.push(`Có ${UNREADABLE_LABEL.redirect} không rõ đích (${at.slice(0, 4).join(", ")}${at.length > 4 ? ` và ${at.length - 4} tháng khác` : ""})`);
+  }
   const spam = history.filter((m) => unreadableKind(m) === "spam");
   if (spam.length) reasons.push(`${spam.length} mốc là ${UNREADABLE_LABEL.spam}`);
-  if (tail.length) {
-    const last = tail.sort((a, b) => a.timestamp.localeCompare(b.timestamp)).at(-1)!;
-    reasons.push(`Mốc mới nhất (${day(last.timestamp)}) là ${UNREADABLE_LABEL[unreadableKind(last)!]}`);
-  }
+  if (archive.length) reasons.push(`${archive.length} mốc từ ${RECENT_FROM} chấm nhầm ${UNREADABLE_LABEL.archive}`);
 
   const lastYear = /^\d{4}$/.test(row.lastYear ?? "") ? row.lastYear! : null;
   if (!recent.length) {
@@ -130,6 +132,12 @@ export function waybackVerdict(row: VerdictInput | null | undefined, now: Date =
         reasons.push(`Không đọc được mốc nào từ ${day(chain[i - 1]).slice(0, 7)} đến ${i === chain.length - 1 ? "nay" : day(chain[i]).slice(0, 7)}`);
       }
     }
+  }
+  if (tail.length) {
+    const last = tail.sort((a, b) => a.timestamp.localeCompare(b.timestamp)).at(-1)!;
+    const kind = unreadableKind(last)!;
+    // Chuyển hướng và trang rác đã nêu ở trên, không lặp lại.
+    if (kind !== "redirect" && kind !== "spam") reasons.push(`Mốc mới nhất (${day(last.timestamp)}) là ${UNREADABLE_LABEL[kind]}`);
   }
   return { ...base, status: reasons.length ? "unknown" : "clean", reasons };
 }
