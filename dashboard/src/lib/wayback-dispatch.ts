@@ -24,6 +24,7 @@ import { readGnamePricing } from "./gname-pricing";
 import { listPendingRuns, createRun } from "./wayback-db";
 import { pollAndIngestRun } from "./wayback-poll";
 import { startWaybackRun, countActiveRuns, AI_UNAVAILABLE_RE, APIFY_LIMIT_RE } from "./apify-wayback";
+import { WAYBACK_BATCH } from "./wayback-batch";
 import { readSettings, ensureUsableApifyAccount, activeApifyUsable, apifyMaxConcurrentRuns, type Settings } from "./settings";
 import { rateDomains, isValidDomain } from "./rating-engine";
 import { markExcluded } from "./ahrefs-db";
@@ -42,7 +43,6 @@ const DR_LOOKUPS_PER_TICK = 1000;   // domain chưa có DR gọi Ahrefs tối đ
 // xong mỗi tick 5' (DB self-host VPS) → ~500 domain/giờ. 2026-10-16 nâng 110 (VPS tải 0,6/4 core, query DB ~15ms). Thấy DB chậm thì hạ lại 75.
 // Quét SÂU (maxSnapshots cao) → 1 run nặng hơn nhiều → phải chia batch NHỎ để không
 // bị Apify timeout. Batch=50 sâu sẽ timeout; batch nhỏ + retry đảm bảo mọi domain xong.
-const BATCH = 5;                // domain / Wayback run (deep → nhỏ). Retry → batch=1.
 const WB_MAX_ATTEMPTS = 6;      // fail quá số lần → tạm bỏ (log) tránh loop vô hạn
 const WB_FAIL_WINDOW_H = 48;    // cửa sổ đếm run fail để retry
 const MAX_PRICE = 26;
@@ -247,7 +247,7 @@ export async function dispatchTick(opts: { waybackOnly?: boolean } = {}): Promis
   const retryGroups = dispatchable.filter((d) => failCounts.get(d)).map((d) => [d]);
   const fresh = dispatchable.filter((d) => !failCounts.get(d));
   const freshGroups: string[][] = [];
-  for (let i = 0; i < fresh.length; i += BATCH) freshGroups.push(fresh.slice(i, i + BATCH));
+  for (let i = 0; i < fresh.length; i += WAYBACK_BATCH) freshGroups.push(fresh.slice(i, i + WAYBACK_BATCH));
   const groups = [...retryGroups, ...freshGroups]; // retry trước để không kẹt mãi
 
   const toSend = waybackPaused === "ai_credit" ? groups.slice(0, 1).map((g) => g.slice(0, 1)) : groups;

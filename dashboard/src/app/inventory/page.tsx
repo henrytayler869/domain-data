@@ -25,6 +25,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { unreadableKind } from "@/lib/wayback-verdict";
+import { WAYBACK_BATCH } from "@/lib/wayback-batch";
 import { cn } from "@/lib/utils";
 import type { InventoryEntry } from "@/lib/inventory-db";
 import type { TargetSummary } from "@/lib/ahrefs-db";
@@ -310,7 +311,7 @@ export default function InventoryPage() {
 
     // Quét SÂU (maxSnapshots cao) → batch NHỎ để 1 run không timeout.
     // Concurrency cap 5 cân bằng tốc độ + an toàn API.
-    const BATCH_SIZE = 5;
+    const BATCH_SIZE = WAYBACK_BATCH;
     const CONCURRENCY = 5;
     const batches: string[][] = [];
     for (let i = 0; i < targets.length; i += BATCH_SIZE) {

@@ -6,6 +6,7 @@ import { GnameAccountSelect, useGnameAccount } from "@/components/gname-account-
 import { PartnerCreditCards } from "@/components/partner-credits";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { WAYBACK_BATCH } from "@/lib/wayback-batch";
 import { parseCsv, parseUnifiedCsv } from "@/lib/picker-csv";
 
 // ─── Pipeline AUTO 5 bước ─────────────────────────────────────────────────────
@@ -257,9 +258,9 @@ export default function DomainPickerPage() {
     if (!targets.length) return;
     // Apify tài khoản giới hạn 32 CONCURRENT run → tạo >32 là bị TỪ CHỐI (không phải
     // xếp hàng). Quét SÂU (maxSnapshots cao) → batch phải NHỎ để 1 run không timeout.
-    // BATCH 5 + THROTTLE (chỉ tạo khi run đang chạy < 30) + RETRY. Domain nào vẫn lỗi
+    // WAYBACK_BATCH + THROTTLE (chỉ tạo khi run đang chạy < 30) + RETRY. Domain nào vẫn lỗi
     // → reconciler nền tự gửi lại (không mất domain âm thầm).
-    const BATCH = 5, CAP = 30;
+    const BATCH = WAYBACK_BATCH, CAP = 30;
     const batches: string[][] = [];
     for (let i = 0; i < targets.length; i += BATCH) batches.push(targets.slice(i, i + BATCH));
     const getActive = async (): Promise<number> => {

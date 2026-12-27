@@ -1,6 +1,8 @@
 // Chọn mốc Wayback và đọc nội dung GỐC của từng mốc.
 import * as cheerio from 'cheerio';
 
+import { isRefusal } from './pace.js';
+
 const ts = (s) => String(s.timestamp);
 const hostOf = (u) => { try { return new URL(/^https?:/i.test(u) ? u : `http://${u}`).hostname.toLowerCase().replace(/^www\./, ''); } catch { return ''; } };
 export const sameSite = (a, b) => !!a && !!b && (a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`));
@@ -124,7 +126,7 @@ export async function readSnapshot({ original, timestamp, request, maxHops = 6 }
         visited.add(url);
         const res = await request(url);
         const h = res.headers || {};
-        if (res.statusCode === 429 || (res.statusCode >= 500 && !h['x-archive-orig-date'] && !h['memento-datetime'])) return { success: false, snapshotUrl, reason: `HTTP ${res.statusCode}` };
+        if (isRefusal(res.statusCode) && !h['x-archive-orig-date'] && !h['memento-datetime']) return { success: false, refused: true, retryAfter: h['retry-after'], snapshotUrl, reason: `HTTP ${res.statusCode}` };
 
         if (res.statusCode >= 300 && res.statusCode < 400 && h.location) {
             const abs = new URL(h.location, url).href;

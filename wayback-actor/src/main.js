@@ -2,6 +2,7 @@ import { Actor } from 'apify';
 import { gotScraping } from 'got-scraping';
 import crypto from 'crypto';
 
+import { createPacer, inTimeOrder, readAll } from './pace.js';
 import { postJson } from './post-json.js';
 import { flagTitle, pickSnapshots, readSnapshot } from './snapshots.js';
 
@@ -323,35 +324,30 @@ const detectProblematicContent = (title, bodyText) => {
     };
 };
 
-// 📄 Đọc nội dung gốc của 1 mốc (xem snapshots.js)
+// 📄 Đọc nội dung gốc của 1 mốc, gọi 1 lần (nhịp và thử lại: xem pace.js)
 const fetchSnapshotContent = async ({ domain, timestamp, proxyUrl }) => {
     console.log(`   📄 Fetching snapshot: ${timestamp} ${domain}`);
-    for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-            const content = await readSnapshot({
-                original: domain,
-                timestamp,
-                request: (url) => gotScraping({
-                    url,
-                    responseType: 'buffer',
-                    followRedirect: false,
-                    timeout: { request: 30000 },
-                    retry: { limit: 1 },
-                    throwHttpErrors: false,
-                    ...(proxyUrl ? { proxyUrl } : {}),
-                }),
-            });
-            if (content.success) {
-                console.log(`   ✅ [${content.pageType}] ${content.title.slice(0, 100)}${content.redirectedTo ? ` → ${content.redirectedTo}` : ''} (${content.bodyText.length} chars)`);
-                return content;
-            }
-            console.log(`   ⚠️ ${content.reason} for snapshot`);
-        } catch (e) {
-            console.log(`   ❗ Error fetching snapshot: ${e.message}`);
-        }
-        await sleep(4000);
+    try {
+        const content = await readSnapshot({
+            original: domain,
+            timestamp,
+            request: (url) => gotScraping({
+                url,
+                responseType: 'buffer',
+                followRedirect: false,
+                timeout: { request: 45000 },
+                retry: { limit: 0 }, // tự thử lại trong readAll, không để thư viện gọi dồn khi bị từ chối
+                throwHttpErrors: false,
+                ...(proxyUrl ? { proxyUrl } : {}),
+            }),
+        });
+        if (content.success) console.log(`   ✅ [${content.pageType}] ${content.title.slice(0, 100)}${content.redirectedTo ? ` → ${content.redirectedTo}` : ''} (${content.bodyText.length} chars)`);
+        else console.log(`   ⚠️ ${content.reason} for snapshot${content.retryAfter ? ` (Retry-After ${content.retryAfter})` : ''}`);
+        return content;
+    } catch (e) {
+        console.log(`   ❗ Error fetching snapshot: ${e.message}`);
+        return { success: false, networkError: true };
     }
-    return { success: false };
 };
 
 // 🧹 Normalize domain input
@@ -519,7 +515,7 @@ await Actor.main(async () => {
         for (let round = 0; round < CDX_ROUNDS && !cdxAnswered; round++) {
         if (round > 0) {
             console.log(`   🔁 CDX không phản hồi → thử lại vòng ${round + 1}/${CDX_ROUNDS} với proxy session mới`);
-            await sleep(5000 * round);
+            await sleep(20000 * round);
         }
         const sessionId = generateSessionId();
 
@@ -649,18 +645,14 @@ await Actor.main(async () => {
             // Nội dung đã phân tích trong domain này (hash title + body đã trích) → bắt cả trường
             // hợp digest khác nhau nhưng chữ y hệt (vd chỉ khác script/quảng cáo).
             const analyzedText = new Map(); // khoá nội dung → mục contentHistory
-            for (const [snapIdx, snapshot] of snapshotsToCheck.entries()) {
-                // Đã phát hiện cá cược/người lớn → domain chắc chắn bị loại, khỏi phân tích tiếp.
-                if (hasBetting || hasAdult) {
-                    console.log(`   ⏹ Đã phát hiện vấn đề → dừng sớm, bỏ ${snapshotsToCheck.length - snapIdx} snapshot còn lại`);
-                    break;
-                }
-                const content = await fetchSnapshotContent({
-                    domain: snapshot.original,
-                    timestamp: snapshot.timestamp,
-                    proxyUrl,
-                });
-
+            const pacer = createPacer({ sleep });
+            const read = async (snapshot) => {
+                const content = await fetchSnapshotContent({ domain: snapshot.original, timestamp: snapshot.timestamp, proxyUrl });
+                // Đứt kết nối / proxy hỏng → lấy phiên proxy khác. Bị archive.org từ chối thì giữ nguyên và nghỉ.
+                if (content.networkError && proxyConfiguration) proxyUrl = await proxyConfiguration.newUrl(generateSessionId()).catch(() => proxyUrl);
+                return content;
+            };
+            const onDone = async (snapshot, content) => {
                 // Không tải được / không có gì để đọc → ghi rõ là CHƯA ĐỌC ĐƯỢC, webapp không tính là sạch.
                 const pushUnread = (pageType, summary) => contentHistory.push({
                     year: snapshot.timestamp.slice(0, 4),
@@ -686,8 +678,8 @@ await Actor.main(async () => {
                     if (analyzedText.has(textKey)) {
                         analyzedText.get(textKey).seen.push(snapshot.timestamp, ...snapshot.seen);
                         console.log(`   ↷ Trùng nội dung snapshot đã phân tích → bỏ qua AI (${snapshot.timestamp})`);
-                        await sleep(1000);
-                        continue;
+                        await pacer.gap(4000);
+                        return true;
                     }
                     // Tiêu đề lộ tên sàn → kết luận luôn, không phụ thuộc AI.
                     const flagged = flagTitle(content.title);
@@ -750,8 +742,18 @@ await Actor.main(async () => {
                     }
                 }
 
-                await sleep(2000);
-            }
+                // Đã phát hiện cá cược/người lớn → domain chắc chắn bị loại, khỏi phân tích tiếp.
+                if (hasBetting || hasAdult) {
+                    console.log('   ⏹ Đã phát hiện vấn đề → dừng sớm, bỏ các snapshot còn lại');
+                    return false;
+                }
+                if (content.success) await pacer.gap(4000);
+                return true;
+            };
+            // Đọc mốc mới trước: nếu bị archive.org chặn giữa chừng thì chỉ thiếu mốc cũ.
+            await readAll([...snapshotsToCheck].reverse(), { read, onDone, pacer });
+            contentHistory.splice(0, contentHistory.length, ...inTimeOrder(contentHistory));
+            if (pacer.usedMs) console.log(`   🐢 Đã nghỉ ${Math.round(pacer.usedMs / 1000)}s vì archive.org từ chối; ${unreachable} mốc không đọc được`);
         }
 
         if (checkContent && allSnapshots.length > 0 && contentHistory.length === unreachable) {

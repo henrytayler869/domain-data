@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { checkDomainsMany, statusOf } from "@/lib/gname";
 import { startWaybackRun, countActiveRuns } from "@/lib/apify-wayback";
+import { WAYBACK_BATCH as WB_BATCH } from "@/lib/wayback-batch";
 import { apifyMaxConcurrentRuns } from "@/lib/settings";
 import { createRun } from "@/lib/wayback-db";
 import { markExcluded } from "@/lib/ahrefs-db";
@@ -17,7 +18,6 @@ import { filterByCandidateDr } from "@/lib/domain-dr";
  * Bảng tự cập nhật cột Wayback khi run xong. Bounded 120 domain/lần (né timeout).
  */
 const CHECK_CAP = 120;
-const WB_BATCH = 5;   // deep scan → batch nhỏ để run không timeout
 const WB_CAP = 30;
 
 export async function POST() {
