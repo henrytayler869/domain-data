@@ -7,14 +7,14 @@ import { waybackVerdict } from "./wayback-verdict";
 import { readSettings, readGnameConfig } from "./settings";
 import { listOwnedDomains, type GnameOwnedDomain } from "./gname";
 import {
-  AI_PROMPT, AI_SCHEMA, aiInput, anchorShares, decidePurpose, evidenceLinks, scannerVersion, toDerived,
+  AI_PROMPT, AI_SCHEMA, aiInput, anchorShares, decidePurpose, evidenceLinks, ownershipStatus, scannerVersion, toDerived,
   type AiProfile, type Derived, type PageSample, type Purpose,
 } from "./domain-profile";
 
 const PROFILES = "domain_profiles";
 const ANCHORS = "domain_anchors";
 const MODEL = "gpt-4o-mini";
-const REGISTRATION_TTL_MS = 7 * 86_400_000;
+const REGISTRATION_TTL_MS = 86_400_000;
 
 type Registration = Omit<GnameOwnedDomain, "domain">;
 interface ProfileRow {
@@ -106,7 +106,7 @@ export async function refreshProfiles(opts: { limit?: number; pages?: Map<string
     }
   }
 
-  // Nơi đăng ký, ngày hết hạn, nhóm trên Gname: đọc lại mỗi tuần hoặc khi có tên mới.
+  // Nơi đăng ký, ngày hết hạn, nhóm trên Gname: đọc lại mỗi ngày (backorder có thể vừa về) hoặc khi có tên mới.
   const stale = held.some((d) => { const at = known.get(d)?.registration_at; return !at || Date.now() - Date.parse(at) > REGISTRATION_TTL_MS; });
   if (stale) {
     try {
@@ -171,7 +171,7 @@ export async function readProfiles(domains: string[] | null, includeSold = false
       domain,
       updated_at: latest(p?.updated_at, w?.checkedAt, own?.updatedAt, a?.checked_at),
       ownership: {
-        status: !own ? "not_held" : own.soldAt ? "sold" : own.isBackorder ? "backorder" : "held",
+        status: ownershipStatus(own, p?.registration_at ? !!p.registration : null),
         registrar: p?.registration?.registrar ?? null, expires_at: p?.registration?.expiresAt ?? null,
         purchased_at: date(own?.purchasedAt), purchase_price_usd: own?.purchasePrice ?? null, used_by_project: usedBy,
       },

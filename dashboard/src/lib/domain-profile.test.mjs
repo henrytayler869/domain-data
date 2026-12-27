@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { aiInput, anchorShares, decidePurpose, evidenceLinks, scannerVersion, toDerived } from "./domain-profile.ts";
+import { aiInput, anchorShares, decidePurpose, evidenceLinks, ownershipStatus, scannerVersion, toDerived } from "./domain-profile.ts";
 
 const ai = (over = {}) => ({
   main_topic: "beekeeping", subtopics: ["honey"], language: "en", country: "us", site_name: "Mad Urban Bees",
@@ -43,6 +43,18 @@ test("đổi chủ đề → cần người xem, giữ chủ đề gốc (hustle
 test("giá trị rỗng hoặc sai dạng của AI thành null", () => {
   const d = toDerived(ai({ language: "English", country: "USA", site_name: "unknown", main_topic: " " }));
   expect([d.language, d.country, d.site_name, d.main_topic]).toEqual([null, null, null, null]);
+});
+
+test("chủ đề con không lẫn tên hãng", () => {
+  expect(toDerived(ai({ site_name: "CASTOR", subtopics: ["Castor", "3D printing"] })).subtopics).toEqual(["3D printing"]);
+});
+
+test("trạng thái sở hữu theo Gname", () => {
+  const own = { soldAt: null, isBackorder: false, gnameAccountId: "a" }, bo = { ...own, isBackorder: true };
+  expect([ownershipStatus(bo, true), ownershipStatus(bo, false), ownershipStatus(own, true), ownershipStatus(own, false), ownershipStatus(own, null)])
+    .toEqual(["held", "backorder", "held", "not_held", "held"]);
+  expect(ownershipStatus({ ...own, gnameAccountId: null }, false)).toBe("held");
+  expect([ownershipStatus({ ...own, soldAt: "2026-01-01" }, true), ownershipStatus(undefined, null)]).toEqual(["sold", "not_held"]);
 });
 
 test("dữ liệu gửi AI bỏ câu cờ bạc lặp lại, bỏ trùng, tối đa 40 dòng", () => {

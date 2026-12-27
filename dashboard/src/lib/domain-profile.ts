@@ -111,6 +111,8 @@ export function aiInput(domain: string, history: SourceMilestone[], pages: PageS
 const MONTH = /^\d{4}-\d{2}$/;
 const text = (s: string | null, max = 120) => (s && s.trim() && !/^(null|unknown|n\/a)$/i.test(s.trim()) ? s.trim().slice(0, max) : null);
 
+const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
 export function toDerived(ai: AiProfile): Derived {
   const main = text(ai.main_topic);
   const lang = text(ai.language)?.toLowerCase().split(/[-_]/)[0] ?? null;
@@ -119,7 +121,8 @@ export function toDerived(ai: AiProfile): Derived {
     .map((p) => ({ ...p, topic: text(p.topic), note: text(p.note) }));
   return {
     main_topic: main,
-    subtopics: ai.subtopics.map((s) => s.trim()).filter(Boolean).slice(0, 5),
+    // Bỏ tên hãng / tên site cũ lẫn trong chủ đề con (3dcastor.com từng có "CASTOR").
+    subtopics: ai.subtopics.map((s) => s.trim()).filter((s) => s && plain(s) !== plain(ai.site_name ?? "")).slice(0, 5),
     language: lang && /^[a-z]{2}$/.test(lang) ? lang : null,
     country: country && /^[A-Z]{2}$/.test(country) ? country : null,
     site_name: text(ai.site_name),
@@ -160,6 +163,20 @@ export function decidePurpose(status: VerdictResult["status"], ai: AiProfile | n
   if (english) reasons.unshift(`Site cũ tiếng Anh, chủ đề ${derived.main_topic}`);
   if (brand) reasons.push("Tên dùng làm thương hiệu được");
   return { ...base, suggestion: english ? (brand ? "both" : "rebuild") : brand ? "brand" : "review", reasons };
+}
+
+export type OwnershipStatus = "held" | "backorder" | "sold" | "not_held";
+
+/**
+ * Trạng thái sở hữu theo Gname, không chỉ theo cờ trong Kho: backorder đã về → held;
+ * Kho ghi mua ở Gname mà Gname không có → not_held. onGname = null: chưa đối chiếu.
+ */
+export function ownershipStatus(own: { soldAt: string | null; isBackorder: boolean; gnameAccountId: string | null } | undefined, onGname: boolean | null): OwnershipStatus {
+  if (!own) return "not_held";
+  if (own.soldAt) return "sold";
+  if (onGname) return "held";
+  if (own.isBackorder) return "backorder";
+  return onGname === false && own.gnameAccountId ? "not_held" : "held";
 }
 
 /** Actor mới ghi pageType cho từng mốc, actor cũ không có. */

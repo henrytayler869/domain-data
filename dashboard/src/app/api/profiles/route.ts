@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * GET /api/profiles — hồ sơ domain trong Kho, CHỈ ĐỌC, cho Niche Builder.
- *   ?domain=example.com       → 1 hồ sơ (tên ngoài Kho: ownership.status = "not_held")
+ *   ?domain=example.com       → 1 hồ sơ (tên ngoài Kho hoặc không có trên Gname: ownership.status = "not_held")
  *   ?purpose=rebuild          → lọc theo gợi ý ("rebuild" và "brand" gồm cả "both")
  *   ?status=clean             → lọc theo lịch sử
  *   ?updated_since=<ISO>      → chỉ hồ sơ đổi từ mốc này
