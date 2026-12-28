@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { decodeHtml, pickSnapshots, readSnapshot, flagTitle } from './src/snapshots.js';
+import { buildPrompt, judge } from './src/prompt.js';
+import { decodeHtml, pickSnapshots, readSnapshot, flagLinks, flagTitle } from './src/snapshots.js';
 
 const W = 'https://web.archive.org/web';
 const page = (html, statusCode = 200, headers = {}) => ({ statusCode, headers: { 'content-type': 'text/html; charset=utf-8', ...headers }, body: Buffer.from(html) });
@@ -110,4 +111,61 @@ test('tiêu đề lộ tên sàn cá cược / người lớn (tiêu đề thậ
     for (const t of ['KYTY.COM开云', 'ag捕鱼-ag贵宾会', '乐动在线-乐动（中国）', '365英国上市(集团)有限公司-Official website', '新利官方_新利(中国)', '马博最新官方-马博（中国）', '必一网页_必一(中国)', '九游在线登录官网-九游(中国)', 'js9905com金沙网站[手机版]', '太阳集团tcy8722(SunCityGroup·CHN)官方网站', 'mksports官方网站-mk(中国)一站式服务官方网站', 'Xoilac TV - Website Trực Tiếp Bóng Đá Số 1 VN']) assert.equal(flagTitle(t)?.hasBetting, true, t);
     assert.equal(flagTitle('亚洲综合另类小说色六月_任你躁久久精品6_91欧美国产')?.hasAdult, true);
     for (const t of ['Manufacturing Software | CASTOR', '无锡珍珠棉厂家-江阴市乐宝柔性塑料包装材料有限公司', '沈阳岳辉电子元件生产有限公司', 'Fullstack Memo', 'リフォームのお役立ち情報満載！', 'Học lái xe Hà An', 'Basketball an der AJS', '开云集团 Kering 可持续发展', '', undefined]) assert.equal(flagTitle(t), null, t);
+});
+
+const U = `${W}/20240916000000id_/http://a.com/`;
+
+test('trang đỗ tên miền tự chuyển về chính nó → parked (trang thật của arafagroups.com 02/2011)', async () => {
+    const self = 'http://a.com/?fp=5Z29&prvtof=J60J&poru=xFNe&cifr=1&';
+    const r = await read({ [U]: page(`<script>if(x){window.top.location = "${self}";}</script><frameset rows="100%,*"><frame src="${self}"></frameset>`) });
+    assert.equal(r.pageType, 'parked');
+    assert.doesNotMatch(r.bodyText, /prvtof/);
+    const lander = await read({ [U]: page('<script>window.onload=function(){window.location.href="/lander"}</script>') });
+    assert.equal(lander.pageType, 'parked');
+    // Tự chuyển về mình mà không có dấu hiệu trang đỗ: chưa đọc được gì, không phải chuyển hướng.
+    const self2 = await read({ [U]: page('<script>window.location.href="https://www.a.com/index.html"</script>') });
+    assert.equal(self2.pageType, 'empty');
+});
+
+test('chuyển sang chợ tên miền → parked, không đưa danh sách tên đang bán cho AI (jakeschindler.com 06/2019)', async () => {
+    const shop = 'http://www.halloffamedomains.com/';
+    const r = await read({ [U]: to(`${W}/20240916000001id_/${shop}`), [`${W}/20240916000001id_/${shop}`]: page('<title>Hall of Fame Domains</title><body>BillionaireBingo.com JiffyPorn.com and many more domain names</body>') });
+    assert.equal(r.pageType, 'parked');
+    assert.equal(r.redirectedTo, shop);
+    assert.doesNotMatch(`${r.title}${r.bodyText}`, /Bingo|Porn/);
+});
+
+test('tiêu đề do script đặt (trang thật của ownersmanualpdf.com 04/2024)', async () => {
+    const r = await read({ [U]: page('<script>document.title = \'GB777: Pusat Slot Gacor Terpercaya\';</script><body><script>var url = Array("https://blog.example.net/reff/gb/");setTimeout(function(){window.location = url[0]},30)</script></body>') });
+    assert.equal(flagTitle(r.title)?.hasBetting, true);
+    assert.match(r.bodyText, /blog\.example\.net\/reff/);
+});
+
+test('link ẩn tới sàn cá cược (trang thật của invitationtoprayer.org 10/2025)', async () => {
+    const html = (inner, css = '') => page(`<title>An Invitation To Prayer</title><style>${css}</style>${inner}<body>Praying together for peace, justice and reconciliation.</body>`);
+    const byClass = await read({ [U]: html('<p class="hidden-text"><a href="https://ysantos.example/">NAGA HITAM SLOT</a></p>', '.hidden-text { position: absolute; left: -9999px; }') });
+    assert.equal(flagLinks(byClass.hiddenLinks)?.hasBetting, true);
+    const inline = await read({ [U]: html('<div style="display: none"><a href="https://x.example/">situs togel</a></div>') });
+    assert.equal(flagLinks(inline.hiddenLinks)?.hasBetting, true);
+    // Link thường, link nội bộ trong menu ẩn, link ngoài vô hại trong khối ẩn: không gắn cờ.
+    const ok = await read({ [U]: html('<a href="https://b.example/">Poker night</a><div style="display:none"><a href="http://www.a.com/casino-review">casino</a><a href="https://calendly.example/">Book a slot</a></div>') });
+    assert.deepEqual([ok.hiddenLinks.length, flagLinks(ok.hiddenLinks)], [1, null]);
+});
+
+test('AI gắn cờ thì đọc lại một lần, lượt hai quyết định; lượt hai hỏng thì giữ cờ', async () => {
+    const run = async (...answers) => { const seen = []; const r = await judge(async (f) => { seen.push(f); return answers[seen.length - 1]; }); return [r, seen.length]; };
+    const flag = { hasBetting: true, hasAdult: false, summary: 'could be interpreted as gambling' };
+    const clean = { hasBetting: false, hasAdult: false, pageType: 'site' };
+    assert.deepEqual(await run(clean), [clean, 1]);
+    assert.deepEqual(await run(flag, clean), [clean, 2]);
+    assert.deepEqual(await run(flag, flag), [flag, 2]);
+    assert.deepEqual(await run(flag, null), [flag, 2]);
+    assert.deepEqual(await run(null), [null, 1]);
+    assert.match(buildPrompt({ title: 't', bodyText: 'b', flagged: flag }), /first reader flagged.*could be interpreted/is);
+    assert.doesNotMatch(buildPrompt({ title: 't', bodyText: 'b' }), /first reader/);
+});
+
+test('tiêu đề nhà cái, số xổ số từng bị sót (tochucsukienvip, worldofjsky, avalonesmagia)', () => {
+    for (const t of ['Welcome to PG88', '香港内部独家正版资料-免费完整资料', '天辰注册-登录 | 官网注册账号_平台']) assert.equal(flagTitle(t)?.hasBetting, true, t);
+    for (const t of ['PG881 pump parts', '香港旅游资料大全', '香港免费地图', '中国天辰工程有限公司', '天辰化工 - 产品中心']) assert.equal(flagTitle(t), null, t);
 });

@@ -4,7 +4,8 @@ import crypto from 'crypto';
 
 import { createPacer, inTimeOrder, readAll } from './pace.js';
 import { postJson } from './post-json.js';
-import { flagTitle, pickSnapshots, readSnapshot } from './snapshots.js';
+import { buildPrompt, judge } from './prompt.js';
+import { flagLinks, flagTitle, pickSnapshots, readSnapshot } from './snapshots.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const generateSessionId = () => crypto.randomBytes(8).toString('hex');
@@ -85,33 +86,13 @@ class CostTracker {
 }
 
 // 🤖 Gọi OpenAI API để phân tích nội dung
-const analyzeContentWithOpenAI = async ({ title, bodyText, openaiApiKey, costTracker }) => {
+const analyzeContentWithOpenAI = async ({ title, bodyText, flagged, openaiApiKey, costTracker }) => {
     if (!openaiApiKey) {
         console.log('⚠️ Không có OpenAI API key → bỏ qua OpenAI analysis');
         return { success: false, reason: 'no_api_key' };
     }
 
-    const prompt = `Analyze this historical website content and determine if it contains betting/gambling or adult content.
-
-Title: ${title || 'N/A'}
-
-Body text (first 3000 chars):
-${bodyText?.slice(0, 3000) || 'N/A'}
-
-If the text shows a redirect or embedded URL, judge that destination too (e.g. a gambling or porn domain name). Random numeric domains (e.g. 265552.com) or links with /register?id=, agent or referral codes are gambling affiliate redirects: set hasBetting to true. Chinese titles stuffed with adult-video search phrases (e.g. 日韩中文字幕, 日韩专区) are adult streaming spam: set hasAdult to true.
-Judge the TITLE as well as the body: many expired domains are reused as fake company sites (machinery, chemicals, schools...) whose title or keywords carry a betting brand. Set hasBetting to true when such a brand appears, even if the body looks like a normal company: 8xbet, bet365 / 365英国上市, 188bet, W88, FB88, Leyu 乐鱼, Kaiyun 开云, 华体会, 米乐, 安博体育, 爱游戏, 九游, 星空体育, 完美体育, 乐动体育, 万博, 必威, 亚博, 永利皇宫, 威尼斯人, 新葡京, 金沙, 太阳城, 金年会, 万球通, 体育投注, 娱乐城, 棋牌, 彩票, and pirate football streams funded by bookmakers (Xoilac, 90phut, Cakhia). Real sports clubs, sports news and real companies without such a brand are NOT betting.
-A parked or for-sale page with ad links, tracking URLs or a plain redirect is NOT betting or adult unless the text or the destination domain itself names gambling or porn. Never guess from the mere presence of URLs.
-"pageType": "site" = real content of a website; "expired" = expired domain / renewal notice; "parked" = parked, for-sale, coming-soon or hosting placeholder page; "error" = error, suspended or blocked page; "spam" = auto-generated spam, doorway, scam or hacked page unrelated to the domain; "empty" = nothing meaningful to judge.
-
-Respond in JSON format only:
-{
-  "pageType": "site/expired/parked/error/spam/empty",
-  "hasBetting": true/false,
-  "hasAdult": true/false,
-  "confidence": "high/medium/low",
-  "keywords": ["keyword1", "keyword2"],
-  "summary": "Brief explanation of what the website is about and why it's flagged or clean"
-}`;
+    const prompt = buildPrompt({ title, bodyText, flagged });
 
     try {
         let res;
@@ -180,33 +161,13 @@ Respond in JSON format only:
 };
 
 // 🤖 Gọi Claude API để phân tích nội dung
-const analyzeContentWithClaude = async ({ title, bodyText, anthropicApiKey, costTracker }) => {
+const analyzeContentWithClaude = async ({ title, bodyText, flagged, anthropicApiKey, costTracker }) => {
     if (!anthropicApiKey) {
         console.log('⚠️ Không có Anthropic API key → bỏ qua Claude analysis');
         return { success: false, reason: 'no_api_key' };
     }
 
-    const prompt = `Analyze this historical website content and determine if it contains betting/gambling or adult content.
-
-Title: ${title || 'N/A'}
-
-Body text (first 3000 chars):
-${bodyText?.slice(0, 3000) || 'N/A'}
-
-If the text shows a redirect or embedded URL, judge that destination too (e.g. a gambling or porn domain name). Random numeric domains (e.g. 265552.com) or links with /register?id=, agent or referral codes are gambling affiliate redirects: set hasBetting to true. Chinese titles stuffed with adult-video search phrases (e.g. 日韩中文字幕, 日韩专区) are adult streaming spam: set hasAdult to true.
-Judge the TITLE as well as the body: many expired domains are reused as fake company sites (machinery, chemicals, schools...) whose title or keywords carry a betting brand. Set hasBetting to true when such a brand appears, even if the body looks like a normal company: 8xbet, bet365 / 365英国上市, 188bet, W88, FB88, Leyu 乐鱼, Kaiyun 开云, 华体会, 米乐, 安博体育, 爱游戏, 九游, 星空体育, 完美体育, 乐动体育, 万博, 必威, 亚博, 永利皇宫, 威尼斯人, 新葡京, 金沙, 太阳城, 金年会, 万球通, 体育投注, 娱乐城, 棋牌, 彩票, and pirate football streams funded by bookmakers (Xoilac, 90phut, Cakhia). Real sports clubs, sports news and real companies without such a brand are NOT betting.
-A parked or for-sale page with ad links, tracking URLs or a plain redirect is NOT betting or adult unless the text or the destination domain itself names gambling or porn. Never guess from the mere presence of URLs.
-"pageType": "site" = real content of a website; "expired" = expired domain / renewal notice; "parked" = parked, for-sale, coming-soon or hosting placeholder page; "error" = error, suspended or blocked page; "spam" = auto-generated spam, doorway, scam or hacked page unrelated to the domain; "empty" = nothing meaningful to judge.
-
-Respond in JSON format only:
-{
-  "pageType": "site/expired/parked/error/spam/empty",
-  "hasBetting": true/false,
-  "hasAdult": true/false,
-  "confidence": "high/medium/low",
-  "keywords": ["keyword1", "keyword2"],
-  "summary": "Brief explanation of what the website is about and why it's flagged or clean"
-}`;
+    const prompt = buildPrompt({ title, bodyText, flagged });
 
     try {
         let res;
@@ -398,9 +359,9 @@ await Actor.main(async () => {
 
     // AI provider: Claude chính, OpenAI dự phòng (Claude hết credit / key lỗi → chuyển OpenAI).
     // Provider đã hỏng thì không quay lại trong run này. Cả 2 hỏng → Actor.fail (KHÔNG ghi kết quả keyword).
-    const callAI = (provider, title, bodyText) => (provider === 'claude'
-        ? analyzeContentWithClaude({ title, bodyText, anthropicApiKey, costTracker })
-        : analyzeContentWithOpenAI({ title, bodyText, openaiApiKey, costTracker }));
+    const callAI = (provider, title, bodyText, flagged) => (provider === 'claude'
+        ? analyzeContentWithClaude({ title, bodyText, flagged, anthropicApiKey, costTracker })
+        : analyzeContentWithOpenAI({ title, bodyText, flagged, openaiApiKey, costTracker }));
     const deadProviders = new Map(); // provider → reason
     // Chỉ dùng OpenAI (đã bỏ Claude 2026-10-15). Muốn bật lại Claude làm dự phòng: thêm 'claude' vào mảng.
     const providerOrder = ['openai'].filter((p) => (p === 'claude' ? anthropicApiKey : openaiApiKey));
@@ -423,9 +384,9 @@ await Actor.main(async () => {
     // Lỗi thoáng qua (timeout, 5xx, 429 sau khi đã retry) → fail run KHÔNG kèm chữ "AI unavailable":
     // webapp coi như run lỗi thường (gửi lại domain, có cap) chứ không tạm dừng cả pipeline.
     const HARD_AI_FAIL = new Set(['quota_exceeded', 'no_credit', 'auth_error', 'no_api_key']);
-    const analyzeWithAI = async (title, bodyText) => {
+    const analyzeWithAI = async (title, bodyText, flagged) => {
         while (currentAIProvider) {
-            const result = await callAI(currentAIProvider, title, bodyText);
+            const result = await callAI(currentAIProvider, title, bodyText, flagged);
             if (result.success) return result.data;
             if (result.reason === 'parse_error') return null;
             if (!HARD_AI_FAIL.has(result.reason)) {
@@ -681,17 +642,20 @@ await Actor.main(async () => {
                         await pacer.gap(4000);
                         return true;
                     }
-                    // Tiêu đề lộ tên sàn → kết luận luôn, không phụ thuộc AI.
-                    const flagged = flagTitle(content.title);
+                    // Tiêu đề hoặc link ẩn lộ tên sàn → kết luận luôn, không phụ thuộc AI.
+                    const inTitle = flagTitle(content.title);
+                    const flagged = inTitle || flagLinks(content.hiddenLinks);
                     let analysis = flagged && {
                         ...flagged,
                         pageType: 'spam',
                         confidence: 'high',
-                        summary: `Page title carries a ${flagged.hasBetting ? 'betting brand' : 'porn phrase'}: ${content.title.slice(0, 120)}`,
+                        summary: inTitle
+                            ? `Page title carries a ${flagged.hasBetting ? 'betting brand' : 'porn phrase'}: ${content.title.slice(0, 120)}`
+                            : `Hidden link in the page code: ${flagged.link.slice(0, 160)}`,
                     };
 
                     if (!analysis && useAI) {
-                        analysis = await analyzeWithAI(content.title, content.bodyText);
+                        analysis = await judge((first) => analyzeWithAI(content.title, content.bodyText, first));
                         if (!analysis) console.log('   ⚠️ AI trả JSON lỗi → fallback keywords cho snapshot này');
                     }
 
