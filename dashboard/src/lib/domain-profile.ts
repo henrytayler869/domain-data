@@ -10,7 +10,9 @@ export type BrandType = "brand" | "local_business" | "place" | "generic" | "pers
 export type Risk = "low" | "medium" | "high";
 export type Suggestion = "rebuild" | "brand" | "both" | "none" | "review";
 
-export interface Period { from: string; to: string; topic: string | null; note: string | null }
+export type PeriodKind = "original" | "unrelated" | "unclear";
+/** topic_vi, kind: hồ sơ phân loại trước 28/12/2026 chưa có. */
+export interface Period { from: string; to: string; topic: string | null; note: string | null; topic_vi?: string | null; kind?: PeriodKind }
 export interface Derived {
   main_topic: string | null;
   subtopics: string[];
@@ -38,7 +40,7 @@ export interface AiProfile {
   country: string | null;
   site_name: string | null;
   previous_owner_type: OwnerType;
-  periods: { from: string; to: string; topic: string | null; kind: "original" | "unrelated" | "unclear"; note: string | null }[];
+  periods: { from: string; to: string; topic: string | null; topic_in_vietnamese: string | null; kind: PeriodKind; note: string | null }[];
   brand_type: BrandType;
   trademark_risk: Risk;
   confidence: Risk;
@@ -57,7 +59,7 @@ export const AI_SCHEMA = object({
   site_name: nullable("string"),
   previous_owner_type: pick("person", "business", "organization", "content_site", "unknown"),
   periods: { type: "array", items: object({
-    from: { type: "string" }, to: { type: "string" }, topic: nullable("string"),
+    from: { type: "string" }, to: { type: "string" }, topic: nullable("string"), topic_in_vietnamese: nullable("string"),
     kind: pick("original", "unrelated", "unclear"), note: nullable("string"),
   }) },
   brand_type: pick("brand", "local_business", "place", "generic", "person", "none"),
@@ -73,10 +75,11 @@ export const AI_PROMPT = `You profile an expired domain from short summaries of 
 - country: ISO 3166-1 alpha-2 code of where the original owner operated, only if a place is stated. Otherwise null.
 - site_name: the original site's own name as written, or null.
 - previous_owner_type: person (named individual), business (company, shop, firm), organization (nonprofit, school, club, government), content_site (blog or magazine not tied to one of the others), unknown.
-- periods: consecutive periods covering the summaries, merging neighbours on the same topic; from/to are YYYY-MM. Never drop or hide a period whose subject differs from the original: expired domains are often reused by strangers (shops, crypto, CBD, generic blogs), and finding that is the main purpose here. kind is "original" for the same site or subject, even if reworded or evolved; "unrelated" when the page is about something else, and then topic MUST name that subject; "unclear" with topic null only for empty, default, placeholder, unreadable or content-free pages. note: a few words in Vietnamese for unrelated or unclear periods, else null.
+- periods: consecutive periods covering the summaries, merging neighbours on the same topic; from/to are YYYY-MM. Never drop or hide a period whose subject differs from the original: expired domains are often reused by strangers (shops, crypto, CBD, generic blogs), and finding that is the main purpose here. kind is "original" for the same site or subject, even if reworded or evolved; "unrelated" when the page is about something else, and then topic MUST name that subject; "unclear" with topic null only for empty, default, placeholder, unreadable, loading, domain-for-sale or content-free pages. note: a few words in Vietnamese for unrelated or unclear periods, else null.
 - brand_type: what the domain NAME itself is: brand (coined or catchy name), local_business (name of a specific local business), place (geographic name), generic (ordinary words describing a subject), person (someone's name), none (random or meaningless).
 - trademark_risk: likelihood that the name is the name of a company or product that may still operate: high if the site was a known or sizeable company, product or institution with this name, medium if a small business used it, low for ordinary words.
-- confidence: how well the summaries support main_topic.`;
+- confidence: how well the summaries support main_topic.
+- topic_in_vietnamese (in periods): translate topic into Vietnamese (tiếng Việt, có dấu), 1-6 words, lowercase. Never copy the English words. "bicycle accessories" → "phụ kiện xe đạp"; "contemporary art" → "nghệ thuật đương đại"; "car sales" → "mua bán ô tô"; "self-employment" → "tự kinh doanh". null only when topic is null.`;
 
 const month = (ts: string) => `${ts.slice(0, 4)}-${ts.slice(4, 6) || "01"}`;
 
@@ -109,7 +112,7 @@ export function aiInput(domain: string, history: SourceMilestone[], pages: PageS
 }
 
 const MONTH = /^\d{4}-\d{2}$/;
-const text = (s: string | null, max = 120) => (s && s.trim() && !/^(null|unknown|n\/a)$/i.test(s.trim()) ? s.trim().slice(0, max) : null);
+const text = (s: string | null | undefined, max = 120) => (s && s.trim() && !/^(null|unknown|unclear|không rõ|n\/a)$/i.test(s.trim()) ? s.trim().slice(0, max) : null);
 
 const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
@@ -118,7 +121,7 @@ export function toDerived(ai: AiProfile): Derived {
   const lang = text(ai.language)?.toLowerCase().split(/[-_]/)[0] ?? null;
   const country = text(ai.country)?.toUpperCase() ?? null;
   const periods = ai.periods.filter((p) => MONTH.test(p.from) && MONTH.test(p.to))
-    .map((p) => ({ ...p, topic: text(p.topic), note: text(p.note) }));
+    .map((p) => ({ ...p, topic: text(p.topic), topic_vi: text(p.topic_in_vietnamese), note: text(p.note) }));
   return {
     main_topic: main,
     // Bỏ tên hãng / tên site cũ lẫn trong chủ đề con (3dcastor.com từng có "CASTOR").
@@ -127,9 +130,43 @@ export function toDerived(ai: AiProfile): Derived {
     country: country && /^[A-Z]{2}$/.test(country) ? country : null,
     site_name: text(ai.site_name),
     previous_owner_type: ai.previous_owner_type,
-    periods: periods.map(({ from, to, topic, note }) => ({ from, to, topic, note })),
+    periods: periods.map(({ from, to, topic, topic_vi, kind, note }) => ({ from, to, topic, topic_vi, kind, note })),
     topic_changed: !!main && periods.some((p) => p.kind === "unrelated"),
   };
+}
+
+export interface TopicSpan { topic: string; from: string; to: string }
+/** Chủ đề site qua thời gian, để hiện ở Kho. changed = có giai đoạn khác hẳn site gốc. */
+export interface TopicSummary { old: TopicSpan; latest: TopicSpan; changed: boolean; chain: TopicSpan[] }
+
+/** Hồ sơ phân loại trước khi có topic_vi / kind → phân loại lại một lần. */
+export const outdatedProfile = (d: Derived | null | undefined): boolean => !!d?.periods.some((p) => !p.kind);
+
+/** Trang rao bán chính tên miền không phải chủ đề của site (poetsversus.com 2024). */
+const FOR_SALE = /^domain( names?)?( (sales?|for sale|marketplace|auctions?|registration|parking))?$/i;
+const words = (s: string) => new Set(s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+/** "school" / "primary school": một tên nằm trọn trong tên kia → cùng chủ đề, chỉ gọi rộng hẹp khác nhau. */
+const sameTopic = (a: string, b: string) => {
+  const [small, big] = [words(a), words(b)].sort((x, y) => x.size - y.size);
+  return small.size > 0 && [...small].every((w) => big.has(w));
+};
+
+/** null = chưa phân loại hoặc không mốc nào cho biết chủ đề. */
+export function topicSummary(d: Derived | null | undefined): TopicSummary | null {
+  const chain: (TopicSpan & { unrelated: boolean; key: string })[] = [];
+  for (const p of [...(d?.periods ?? [])].sort((a, b) => a.from.localeCompare(b.from))) {
+    const topic = text(p.topic_vi) ?? text(p.topic);
+    if (!topic || p.kind === "unclear" || FOR_SALE.test(p.topic ?? "")) continue;
+    const last = chain.at(-1), unrelated = p.kind === "unrelated", key = text(p.topic) ?? topic;
+    // Cùng site gốc, chỉ gọi tên hơi khác → vẫn là một chủ đề.
+    if (last && (sameTopic(last.key, key) || (p.kind === "original" && !last.unrelated))) last.to = p.to > last.to ? p.to : last.to;
+    else chain.push({ topic, from: p.from, to: p.to, unrelated, key });
+  }
+  if (!chain.length) return null;
+  const spans = chain.map(({ topic, from, to }) => ({ topic, from, to }));
+  // Các giai đoạn có thể chồng nhau: gần nhất là giai đoạn kết thúc muộn nhất.
+  const latest = spans.reduce((a, b) => (b.to >= a.to ? b : a));
+  return { old: spans[0], latest, changed: spans.length > 1, chain: spans };
 }
 
 /**

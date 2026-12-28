@@ -4,7 +4,11 @@
  * "Không thấy cờ bạc" KHÔNG đồng nghĩa "sạch": actor từng đưa nhầm trang của chính
  * Wayback Machine, trang lỗi, trang hết hạn cho AI chấm → AI trả "không có cờ bạc" →
  * domain lọt thành sạch (fmfada.com, tollboothmarket.com…). Ở đây các mốc đó bị coi là
- * KHÔNG ĐỌC ĐƯỢC, và domain chỉ "clean" khi giai đoạn gần đây được đọc đủ.
+ * KHÔNG ĐỌC ĐƯỢC.
+ *
+ * Wayback không phải lúc nào cũng có dữ liệu: khoảng trống, trang giữ chỗ, hết hạn, lỗi chỉ là
+ * GHI CHÚ (notes), vẫn "clean". "unknown" dành cho chỗ CÓ bản lưu mà đáng ngờ hoặc máy quét chưa
+ * đọc được: chuyển hướng không rõ đích, trang rác, chấm nhầm trang Wayback, chưa đọc mốc nào.
  *
  * Tính lúc đọc, không ghi vào DB → không làm bộ quét nền đưa domain vào hàng quét lại.
  */
@@ -38,7 +42,10 @@ export interface VerdictInput {
 
 export interface VerdictResult {
   status: Verdict;
+  /** Vì sao bad / unknown (clean → rỗng). */
   reasons: string[];
+  /** Chỗ thiếu dữ liệu, không ảnh hưởng xếp loại. */
+  notes: string[];
   /** Số mốc đọc được từ RECENT_FROM. */
   readableRecent: number;
   /** Mốc đọc được mới nhất (YYYY-MM-DD). */
@@ -90,7 +97,8 @@ export function waybackVerdict(row: VerdictInput | null | undefined, now: Date =
   const badMilestones = history.filter((m) => m.hasBetting || m.hasAdult)
     .sort((a, b) => a.timestamp.localeCompare(b.timestamp))
     .map((m) => ({ date: day(m.timestamp), betting: !!m.hasBetting, adult: !!m.hasAdult, summary: (m.summary ?? "").slice(0, 300) }));
-  const base = { readableRecent: recent.length, latestReadable: latest && day(latest), badMilestones };
+  const notes: string[] = [];
+  const base = { notes, readableRecent: recent.length, latestReadable: latest && day(latest), badMilestones };
 
   if (!row) return { ...base, status: "unknown", reasons: ["Chưa từng quét Wayback"] };
   if (row.hasBetting || row.hasAdult || badMilestones.length) {
@@ -118,10 +126,10 @@ export function waybackVerdict(row: VerdictInput | null | undefined, now: Date =
 
   const lastYear = /^\d{4}$/.test(row.lastYear ?? "") ? row.lastYear! : null;
   if (!recent.length) {
-    // Không có bản lưu nào từ RECENT_FROM cũng là không biết, không phải sạch.
-    reasons.push(lastYear && lastYear >= RECENT_FROM
-      ? `Có bản lưu tới ${lastYear} nhưng không đọc được mốc nào từ ${RECENT_FROM}`
-      : `Không có mốc nào từ ${RECENT_FROM} (mốc đọc được cuối: ${day(latest)})`);
+    // Có bản lưu gần đây mà máy quét chưa xem được trang nào thì vẫn là chưa rõ.
+    const seen = blind.some((m) => !["archive", "redirect", "spam"].includes(unreadableKind(m)!));
+    if (lastYear && lastYear >= RECENT_FROM && !seen) reasons.push(`Có bản lưu tới ${lastYear} nhưng không đọc được mốc nào từ ${RECENT_FROM}`);
+    else notes.push(`Không có nội dung nào từ ${RECENT_FROM} (mốc đọc được cuối: ${day(latest)})`);
   } else {
     // Khoảng trống giữa các mốc đọc được, tính cả từ mốc cuối trước RECENT_FROM.
     const before = readable.filter((ts) => ts < RECENT_FROM).at(-1);
@@ -129,7 +137,7 @@ export function waybackVerdict(row: VerdictInput | null | undefined, now: Date =
     chain.push(`${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, "0")}`);   // tới hôm nay
     for (let i = 1; i < chain.length; i++) {
       if (months(chain[i]) - months(chain[i - 1]) > MAX_GAP_MONTHS) {
-        reasons.push(`Không đọc được mốc nào từ ${day(chain[i - 1]).slice(0, 7)} đến ${i === chain.length - 1 ? "nay" : day(chain[i]).slice(0, 7)}`);
+        notes.push(`Không có dữ liệu từ ${day(chain[i - 1]).slice(0, 7)} đến ${i === chain.length - 1 ? "nay" : day(chain[i]).slice(0, 7)}`);
       }
     }
   }
@@ -137,7 +145,7 @@ export function waybackVerdict(row: VerdictInput | null | undefined, now: Date =
     const last = tail.sort((a, b) => a.timestamp.localeCompare(b.timestamp)).at(-1)!;
     const kind = unreadableKind(last)!;
     // Chuyển hướng và trang rác đã nêu ở trên, không lặp lại.
-    if (kind !== "redirect" && kind !== "spam") reasons.push(`Mốc mới nhất (${day(last.timestamp)}) là ${UNREADABLE_LABEL[kind]}`);
+    if (!["redirect", "spam", "archive"].includes(kind)) notes.push(`Mốc mới nhất (${day(last.timestamp)}) là ${UNREADABLE_LABEL[kind]}`);
   }
   return { ...base, status: reasons.length ? "unknown" : "clean", reasons };
 }

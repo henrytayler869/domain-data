@@ -40,6 +40,7 @@ export async function GET(request: NextRequest) {
       betting: row ? row.hasBetting || v.badMilestones.some((m) => m.betting) : null,
       adult: row ? row.hasAdult || v.badMilestones.some((m) => m.adult) : null,
       reasons,
+      notes: v.notes,
       bad_milestones: v.badMilestones,
       readable_since_2021: v.readableRecent,
       latest_readable: v.latestReadable,

@@ -7,8 +7,8 @@ import { waybackVerdict } from "./wayback-verdict";
 import { readSettings, readGnameConfig } from "./settings";
 import { listOwnedDomains, type GnameOwnedDomain } from "./gname";
 import {
-  AI_PROMPT, AI_SCHEMA, aiInput, anchorShares, decidePurpose, evidenceLinks, ownershipStatus, scannerVersion, toDerived,
-  type AiProfile, type Derived, type PageSample, type Purpose,
+  AI_PROMPT, AI_SCHEMA, aiInput, anchorShares, decidePurpose, evidenceLinks, ownershipStatus, outdatedProfile, scannerVersion, toDerived, topicSummary,
+  type AiProfile, type Derived, type PageSample, type Purpose, type TopicSummary,
 } from "./domain-profile";
 
 const PROFILES = "domain_profiles";
@@ -68,7 +68,8 @@ async function classify(apiKey: string, input: string): Promise<{ ai: AiProfile;
 export interface RefreshResult { classified: number; remaining: number; registrations: number; tokensIn: number; tokensOut: number; errors: string[] }
 
 /**
- * Phân loại các tên đang giữ có lịch sử sạch mà chưa có hồ sơ, hoặc vừa quét lại.
+ * Phân loại các tên đang giữ không dính cờ bạc / người lớn (sạch hoặc chưa rõ, có mốc đọc được)
+ * mà chưa có hồ sơ, hồ sơ kiểu cũ, hoặc vừa quét lại.
  * Khoảng 0,001 USD/tên. Chạy trong tick định kỳ nên giới hạn số tên mỗi lần.
  */
 export async function refreshProfiles(opts: { limit?: number; pages?: Map<string, PageSample[]> } = {}): Promise<RefreshResult> {
@@ -78,7 +79,11 @@ export async function refreshProfiles(opts: { limit?: number; pages?: Map<string
   const [scans, profiles] = await Promise.all([readResultsFor(held), readIn<ProfileRow>(PROFILES, "domain", held)]);
   const known = byDomain(profiles, (p) => p.domain);
 
-  const pending = scans.filter((w) => !sameTime(known.get(w.targetDomain)?.source_checked_at, w.checkedAt) && waybackVerdict(w).status === "clean");
+  const verdictOf = new Map(scans.map((w) => [w.targetDomain, waybackVerdict(w)]));
+  const pending = scans.filter((w) => {
+    const p = known.get(w.targetDomain), v = verdictOf.get(w.targetDomain)!;
+    return v.status !== "bad" && !!v.latestReadable && (!sameTime(p?.source_checked_at, w.checkedAt) || outdatedProfile(p?.derived));
+  });
   const todo = pending.slice(0, opts.limit ?? 10);
   out.remaining = pending.length - todo.length;
 
@@ -94,7 +99,7 @@ export async function refreshProfiles(opts: { limit?: number; pages?: Map<string
             const r = await classify(openaiApiKey, aiInput(w.targetDomain, w.contentHistory, opts.pages?.get(w.targetDomain)));
             const derived = toDerived(r.ai);
             const { error } = await supabase().from(PROFILES).upsert({
-              domain: w.targetDomain, derived, purpose: decidePurpose("clean", r.ai, derived),
+              domain: w.targetDomain, derived, purpose: decidePurpose(verdictOf.get(w.targetDomain)!.status, r.ai, derived),
               source_checked_at: w.checkedAt, updated_at: new Date().toISOString(),
             }, { onConflict: "domain" });
             if (error) throw new Error(error.message);
@@ -121,6 +126,19 @@ export async function refreshProfiles(opts: { limit?: number; pages?: Map<string
       if (error) throw new Error(error.message);
       out.registrations = rows.filter((r) => r.registration).length;
     } catch (e) { out.errors.push(`Gname: ${e instanceof Error ? e.message : e}`); }
+  }
+  return out;
+}
+
+/** Chủ đề theo thời gian của các tên đã phân loại. Quét lại sau lần phân loại → bỏ qua tới khi có hồ sơ mới. */
+export async function readTopics(scans: WaybackRow[]): Promise<Map<string, TopicSummary>> {
+  const profiles = byDomain(await readIn<Pick<ProfileRow, "domain" | "derived" | "source_checked_at">>(
+    PROFILES, "domain", scans.map((w) => w.targetDomain), "domain,derived,source_checked_at"), (p) => p.domain);
+  const out = new Map<string, TopicSummary>();
+  for (const w of scans) {
+    const p = profiles.get(w.targetDomain);
+    const topics = sameTime(p?.source_checked_at, w.checkedAt) ? topicSummary(p!.derived) : null;
+    if (topics) out.set(w.targetDomain, topics);
   }
   return out;
 }
@@ -165,6 +183,7 @@ export async function readProfiles(domains: string[] | null, includeSold = false
     if (group && /^(bad|porn)$/i.test(group)) warnings.push(`Đang ở nhóm "${group}" trên Gname`);
     if (derived?.topic_changed) warnings.push("Domain từng đổi chủ đề");
     if (scannerVersion(history) === "old") warnings.push("Kết quả từ máy quét cũ, cần quét lại trước khi dựng site");
+    if (v.status === "clean") warnings.push(...v.notes);
     if (!a) warnings.push("Chưa xem anchor chi tiết");
 
     return {

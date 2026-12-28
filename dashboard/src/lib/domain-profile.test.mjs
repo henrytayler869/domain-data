@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { aiInput, anchorShares, decidePurpose, evidenceLinks, ownershipStatus, scannerVersion, toDerived } from "./domain-profile.ts";
+import { aiInput, anchorShares, decidePurpose, evidenceLinks, outdatedProfile, ownershipStatus, scannerVersion, toDerived, topicSummary } from "./domain-profile.ts";
 
 const ai = (over = {}) => ({
   main_topic: "beekeeping", subtopics: ["honey"], language: "en", country: "us", site_name: "Mad Urban Bees",
@@ -77,4 +77,32 @@ test("phiên bản máy quét, link bằng chứng, tỷ lệ anchor", () => {
   expect(evidenceLinks("x.com", h.slice(0, 1)).length).toBe(1);
   expect(anchorShares([{ text: "a", weight: 3 }, { text: "", weight: 1 }])).toEqual([{ text: "a", share: 75 }, { text: "", share: 25 }]);
   expect(anchorShares([])).toEqual([]);
+});
+
+test("chủ đề cũ và chủ đề gần nhất", () => {
+  const p = (from, to, topic, topic_vi, kind) => ({ from, to, topic, topic_in_vietnamese: topic_vi, kind, note: null });
+  const of = (...periods) => topicSummary(toDerived(ai({ periods })));
+  // Đổi chủ đề (thomsonbankruptcy.com); giai đoạn không rõ ở cuối không che mất chủ đề gần nhất.
+  const changed = of(p("2015-09", "2023-06", "bankruptcy", "luật phá sản", "original"), p("2024-04", "2025-06", "bicycle accessories", "phụ kiện xe đạp", "unrelated"), p("2025-08", "2025-09", null, null, "unclear"));
+  expect([changed.old.topic, changed.latest.topic, changed.changed]).toEqual(["luật phá sản", "phụ kiện xe đạp", true]);
+  // Cùng site gốc gọi tên hơi khác → một chủ đề, nối thời gian.
+  const same = of(p("2019-08", "2021-12", "school", "trường học", "original"), p("2022-01", "2022-12", "primary school", "trường tiểu học", "original"));
+  expect(same).toMatchObject({ changed: false, latest: { topic: "trường học", from: "2019-08", to: "2022-12" } });
+  // Đổi rồi quay lại chủ đề gốc: gần nhất là chủ đề gốc nhưng vẫn báo từng đổi.
+  const back = of(p("2015-01", "2018-01", "yoga", "yoga", "original"), p("2019-01", "2019-06", "shoes", "giày dép", "unrelated"), p("2020-01", "2024-01", "yoga", "yoga", "original"));
+  expect([back.chain.length, back.latest.topic, back.changed]).toEqual([3, "yoga", true]);
+  // Gọi rộng hẹp khác nhau không phải đổi chủ đề, dù AI ghi "unrelated" (august-jaspert-schule.com).
+  expect(of(p("2019-08", "2022-12", "primary school", "trường tiểu học", "original"), p("2023-10", "2025-07", "school", "trường học", "unrelated")))
+    .toMatchObject({ changed: false, latest: { topic: "trường tiểu học", to: "2025-07" } });
+  // Giai đoạn nằm lọt trong giai đoạn dài hơn không thành "gần nhất".
+  expect(of(p("2007-10", "2023-09", "literature", "văn học", "original"), p("2021-01", "2022-05", "shoes", "giày dép", "unrelated")).latest.topic).toBe("văn học");
+  expect(of(p("2024-03", "2024-03", "domain name", "tên miền", "unrelated"))).toBe(null);
+  expect(of(p("2020-01", "2021-01", "unclear", "không rõ", "original"))).toBe(null);
+  expect(topicSummary(null)).toBe(null);
+});
+
+test("hồ sơ kiểu cũ (chưa có kind) thì phân loại lại, vẫn hiện được chủ đề tiếng Anh", () => {
+  const old = { ...toDerived(ai()), periods: [{ from: "2011-10", to: "2022-01", topic: "beekeeping", note: null }] };
+  expect([outdatedProfile(old), outdatedProfile(toDerived(ai())), outdatedProfile(null)]).toEqual([true, false, false]);
+  expect(topicSummary(old).latest.topic).toBe("beekeeping");
 });

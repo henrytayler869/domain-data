@@ -366,8 +366,8 @@ export default function DomainPickerPage() {
     })();
     return () => { cancelled = true; };
   }, [step, buyDrKey]);
-  // Lịch sử Wayback có đủ căn cứ gọi là sạch không ("chưa rõ" = mốc gần đây không đọc được).
-  const [verdicts, setVerdicts] = useState<Record<string, { status: "clean" | "bad" | "unknown"; reasons: string[] }>>({});
+  // Lịch sử Wayback có đủ căn cứ gọi là sạch không ("chưa rõ" = có bản lưu đáng ngờ hoặc chưa đọc được).
+  const [verdicts, setVerdicts] = useState<Record<string, { status: "clean" | "bad" | "unknown"; reasons: string[]; notes?: string[] }>>({});
   const verdictKey = buyList.filter((d) => !(d in verdicts)).sort().join(",");
   useEffect(() => {
     if (step !== 6 || !verdictKey) return;
@@ -1214,7 +1214,7 @@ export default function DomainPickerPage() {
                   value={filterBuyHist}
                   onChange={(e) => setFilterBuyHist(e.target.value as "all" | "clean" | "unknown")}
                   className="h-8 rounded-md border border-input bg-background px-2 text-xs cursor-pointer"
-                  title="Lọc theo lịch sử Wayback: đủ căn cứ là sạch / chưa rõ (mốc gần đây không đọc được)"
+                  title="Lọc theo lịch sử Wayback: sạch (không thấy gì xấu) / chưa rõ (có bản lưu đáng ngờ hoặc chưa đọc được)"
                 >
                   <option value="all">Mọi lịch sử</option>
                   <option value="clean">Lịch sử sạch</option>
@@ -1255,7 +1255,7 @@ export default function DomainPickerPage() {
                         <td className="px-3 py-1.5"><input type="checkbox" checked={selectedBuy.has(d)} onChange={() => setSelectedBuy((p) => { const n = new Set(p); if (n.has(d)) n.delete(d); else n.add(d); return n; })} /></td>
                         <td className="px-3 py-1.5 font-medium"><a href={`https://${d}`} target="_blank" rel="noreferrer" className="hover:underline">{d}</a></td>
                         <td className="px-3 py-1.5 text-xs text-right tabular-nums">{!(d in buyDr) ? <span className="text-muted-foreground">…</span> : buyDr[d] == null ? <span className="text-muted-foreground">—</span> : <span className={cn("font-medium", (buyDr[d] ?? 0) < 5 && "text-rose-600")}>{buyDr[d]}</span>}</td>
-                        <td className="px-3 py-1.5 text-xs whitespace-nowrap" title={verdicts[d]?.reasons.join("\n") || undefined}>{!verdicts[d] ? <span className="text-muted-foreground">…</span> : verdicts[d].status === "clean" ? <span className="text-emerald-700">Sạch</span> : verdicts[d].status === "bad" ? <span className="text-rose-600 font-medium">Xấu</span> : <span className="text-amber-600 font-medium underline decoration-dotted cursor-help">Chưa rõ</span>}</td>
+                        <td className="px-3 py-1.5 text-xs whitespace-nowrap" title={[...(verdicts[d]?.reasons ?? []), ...(verdicts[d]?.notes ?? [])].join("\n") || undefined}>{!verdicts[d] ? <span className="text-muted-foreground">…</span> : verdicts[d].status === "clean" ? <span className="text-emerald-700">Sạch</span> : verdicts[d].status === "bad" ? <span className="text-rose-600 font-medium">Xấu</span> : <span className="text-amber-600 font-medium underline decoration-dotted cursor-help">Chưa rõ</span>}</td>
                         <td className="px-3 py-1.5 text-xs">{(ratings[d] ?? "").includes("TỐT") ? <span className="text-emerald-700 font-medium">✅ TỐT</span> : <span className="text-amber-600">⚠️ TRUNG BÌNH</span>}</td>
                         <td className="px-3 py-1.5 text-xs max-w-[180px] truncate" title={categories[d] ?? ""}>{categories[d] ?? "—"}</td>
                         <td className="px-3 py-1.5 text-xs text-muted-foreground max-w-[340px]" title={(cleanRefsByDomain.get(d) ?? []).map((r) => `${r.domain} (DR ${r.dr})`).join("; ")}>

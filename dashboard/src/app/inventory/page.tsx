@@ -25,6 +25,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { unreadableKind } from "@/lib/wayback-verdict";
+import type { TopicSpan, TopicSummary } from "@/lib/domain-profile";
 import { WAYBACK_BATCH } from "@/lib/wayback-batch";
 import { cn } from "@/lib/utils";
 import type { InventoryEntry } from "@/lib/inventory-db";
@@ -121,7 +122,7 @@ export default function InventoryPage() {
   const [wbFullLoaded, setWbFullLoaded] = useState<Set<string>>(new Set());
   const [wbDetailLoading, setWbDetailLoading] = useState<Set<string>>(new Set());
   const [filterWayback, setFilterWayback] = useState<HistFilter>("all");
-  // Xếp loại lịch sử (lib/wayback-verdict): "không có cờ" chưa chắc là sạch — thiếu mốc đọc được → "chưa rõ".
+  // Xếp loại lịch sử (lib/wayback-verdict): "không có cờ" chưa chắc là sạch — có bản lưu đáng ngờ / chưa đọc được → "chưa rõ".
   const [verdicts, setVerdicts] = useState<Map<string, HistVerdict>>(new Map());
   const [filterRating, setFilterRating] = useState<"all" | "tot" | "tb" | "rui" | "xau" | "none">("all");
   // Lọc theo tài khoản Gname đã mua: "all" | "none" (không rõ / mua nơi khác) | id tài khoản.
@@ -1285,7 +1286,7 @@ export default function InventoryPage() {
           value={filterWayback}
           onChange={(e) => setFilterWayback(e.target.value as HistFilter)}
           className="h-8 rounded-md border border-input bg-background px-2 text-xs cursor-pointer"
-          title="Lọc theo lịch sử Wayback. Chưa rõ = đã quét nhưng thiếu mốc đọc được từ 2021 tới nay"
+          title="Lọc theo lịch sử Wayback. Chưa rõ = có bản lưu đáng ngờ hoặc máy quét chưa đọc được. Chỉ thiếu dữ liệu thì vẫn là sạch"
         >
           <option value="all">Mọi lịch sử</option>
           <option value="clean">🟢 Lịch sử sạch</option>
@@ -2273,7 +2274,9 @@ function RatingBadge({ rating }: { rating: string | null }) {
 
 // ─── Wayback cell / detail (re-used by inventory) ──────────────────────────
 
-type HistVerdict = { status: "clean" | "bad" | "unknown"; reasons: string[] };
+type HistVerdict = { status: "clean" | "bad" | "unknown"; reasons: string[]; notes?: string[]; topics?: TopicSummary | null };
+const spanYears = (s: TopicSpan) => { const a = s.from.slice(0, 4), b = s.to.slice(0, 4); return a === b ? a : `${a}–${b}`; };
+const spanText = (s: TopicSpan) => `${s.topic} (${spanYears(s)})`;
 type HistFilter = "all" | "clean" | "unknown" | "bad" | "unchecked";
 
 /** null = đang tải xếp loại. Chỉ "clean" khi server xác nhận đủ căn cứ. */
@@ -2331,8 +2334,10 @@ function WaybackCell({
   }
   if (!row) return null;
   const st = histStatus(row, verdict);
-  const why = [...(verdict?.reasons ?? []), row.errorReason].filter(Boolean).join("\n");
+  const why = [...(verdict?.reasons ?? []), ...(verdict?.notes ?? []), row.errorReason].filter(Boolean).join("\n");
+  const topics = st === "bad" ? null : verdict?.topics;
   return (
+    <div className="flex flex-col items-start gap-0.5">
     <button
       onClick={onToggleExpand}
       className={cn(
@@ -2350,6 +2355,14 @@ function WaybackCell({
         : <>…</>}
       <ChevronDown className={cn("h-3 w-3 transition-transform", expanded && "rotate-180")} />
     </button>
+    {topics && (
+      <span className="min-w-[150px] max-w-[220px] text-[11px] leading-tight text-muted-foreground" title={topics.chain.map(spanText).join(" → ")}>
+        {topics.changed && topics.old.topic !== topics.latest.topic && <>{topics.old.topic} → </>}
+        <span className="text-foreground">{topics.latest.topic}</span> ({spanYears(topics.latest)})
+        {topics.changed && topics.old.topic === topics.latest.topic && " · từng đổi chủ đề"}
+      </span>
+    )}
+    </div>
   );
 }
 
@@ -2361,12 +2374,22 @@ function WaybackDetail({ row, verdict, loading }: { row: WaybackRowT; verdict?: 
         <span className="text-muted-foreground">{row.snapshotCount} snapshots · {row.firstYear}–{row.lastYear} · age {row.domainAge}y</span>
         <span className="text-muted-foreground">checked {new Date(row.checkedAt).toLocaleString()}</span>
       </div>
+      {verdict && verdict.status !== "bad" && (
+        verdict.topics ? (
+          <div className="space-y-0.5">
+            {verdict.topics.changed && <div><b>Chủ đề cũ:</b> {spanText(verdict.topics.old)}</div>}
+            <div><b>Chủ đề gần nhất:</b> {spanText(verdict.topics.latest)}{!verdict.topics.changed && " · không đổi chủ đề"}</div>
+            {verdict.topics.chain.length > 2 && <div className="text-muted-foreground">Các lần đổi: {verdict.topics.chain.map(spanText).join(" → ")}</div>}
+          </div>
+        ) : <div className="text-muted-foreground">Chủ đề: chưa phân loại hoặc không xác định được.</div>
+      )}
       {verdict?.status === "unknown" && (
         <div className="text-amber-700 dark:text-amber-300">
           <b>Chưa rõ:</b> {verdict.reasons.join("; ")}.{" "}
           <a href={`https://web.archive.org/web/2021*/${row.targetDomain}`} target="_blank" rel="noopener noreferrer" className="underline">Soi trên Wayback ↗</a>
         </div>
       )}
+      {!!verdict?.notes?.length && <div className="text-muted-foreground">Ghi chú: {verdict.notes.join("; ")}.</div>}
       {loading && (
         <p className="text-muted-foreground italic flex items-center gap-1.5"><Loader2 className="h-3 w-3 animate-spin" /> Đang tải chi tiết…</p>
       )}
