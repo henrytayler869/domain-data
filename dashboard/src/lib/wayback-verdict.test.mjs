@@ -27,6 +27,13 @@ test("có bản lưu đáng ngờ hoặc chưa đọc được thì vẫn chưa 
   expect(waybackVerdict(null).status).toBe("unknown");
 });
 
+test("chuyển hướng tới sàn bán tên miền là trang giữ chỗ, tới nơi khác thì vẫn chưa rõ", () => {
+  const to = (redirectedTo) => of([m("202506"), m("202606", "Redirect", { pageType: "redirect", redirectedTo })]).status;
+  expect(to("https://www.hugedomains.com/domain_profile.cfm?d=standcoffeenyc.com")).toBe("clean");
+  expect(to("https://www.dropcatch.com/domain/allgosystems.com")).toBe("clean");
+  expect([to(null), to("https://linksapp.top/x"), to("https://hugedomains.com.evil.top/"), to("https://evil.top/?u=hugedomains.com")]).toEqual(Array(4).fill("unknown"));
+});
+
 test("có cờ bạc / người lớn thì luôn xấu", () => {
   expect(of([m("202405"), m("202506", "Casino", { hasBetting: true })]).status).toBe("bad");
 });

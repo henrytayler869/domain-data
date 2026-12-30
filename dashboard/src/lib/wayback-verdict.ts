@@ -28,6 +28,8 @@ export interface Milestone {
   hasAdult?: boolean;
   /** Actor bản mới tự ghi loại trang; bản cũ không có → đoán từ summary. */
   pageType?: string | null;
+  /** Đích chuyển hướng (actor bản mới), null = không biết. */
+  redirectedTo?: string | null;
   /** Các mốc khác có nội dung y hệt (actor bản mới). */
   seen?: string[] | null;
 }
@@ -73,9 +75,18 @@ const PATTERNS: [Unreadable, RegExp][] = [
   ["empty", /marked as '?n\/a|not available for analysis|could not determine|cannot be determined|absence of text|(content|text) is empty|does not contain any discernible|javascript (is required|needs to be enabled)|does not provide (any|sufficient) (information|content)|\bverification (message|page)\b/i],
 ];
 
+/** Sàn bán tên miền: tên hết hạn trỏ về đây là chuyện bình thường, coi như trang giữ chỗ. */
+const MARKETPLACES = ["hugedomains.com", "dropcatch.com", "namebright.com", "dan.com", "sedo.com", "afternic.com", "buydomains.com", "atom.com", "brandbucket.com", "forsale.godaddy.com"];
+function toMarketplace(url: string | null | undefined): boolean {
+  let host: string;
+  try { host = new URL(url ?? "").hostname.toLowerCase(); } catch { return false; }
+  return MARKETPLACES.some((m) => host === m || host.endsWith(`.${m}`));
+}
+
 /** null = đọc được nội dung thật của trang. */
 export function unreadableKind(m: Milestone): Unreadable | null {
   if (m.hasBetting || m.hasAdult) return null;
+  if (m.pageType === "redirect" && toMarketplace(m.redirectedTo)) return "parked";
   if (m.pageType) return m.pageType === "site" ? null : m.pageType in UNREADABLE_LABEL ? (m.pageType as Unreadable) : "error";
   const s = (m.summary ?? "").trim();
   if (!s) return "empty";
