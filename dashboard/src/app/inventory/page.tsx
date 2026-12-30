@@ -1190,7 +1190,7 @@ export default function InventoryPage() {
       </div>
 
       {heldBad.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-300 bg-red-50 dark:bg-red-950/40 px-4 py-2.5 text-sm text-red-700 dark:text-red-300">
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 px-4 py-2.5 text-sm text-red-700 dark:text-red-300">
           <span>🚨 <b>{heldBad.length}</b> domain đang giữ từng có nội dung cờ bạc / người lớn: {heldBad.slice(0, 5).join(", ")}{heldBad.length > 5 ? "…" : ""}</span>
           <button onClick={() => { setFilterStatus("all"); setFilterWayback("bad"); }} className="underline font-medium cursor-pointer">Xem</button>
         </div>
@@ -1345,7 +1345,7 @@ export default function InventoryPage() {
             <Button
               size="sm"
               variant="outline"
-              className="gap-1.5 text-indigo-700 border-indigo-400/60 hover:bg-indigo-50 dark:hover:bg-indigo-950"
+              className="gap-1.5 text-indigo-700 dark:text-indigo-300 border-indigo-400/60 hover:bg-indigo-50 dark:hover:bg-indigo-950"
               onClick={bulkValuate}
               disabled={valuating || toValuate === 0}
               title={
@@ -1425,7 +1425,7 @@ export default function InventoryPage() {
               <Button
                 size="sm"
                 variant="outline"
-                className="gap-1.5 text-rose-700 border-rose-400/60 hover:bg-rose-50 dark:hover:bg-rose-950"
+                className="gap-1.5 text-rose-700 dark:text-rose-300 border-rose-400/60 hover:bg-rose-50 dark:hover:bg-rose-950"
                 onClick={excludeSelected}
                 title={`Loại trừ ${selected.size} domain — xóa khỏi kho + ẩn khỏi picker (dùng cho backorder fail)`}
               >
@@ -2094,12 +2094,12 @@ function ApiErrorTab({ showToast }: { showToast: (m: string, e?: boolean) => voi
         <div className="flex items-center gap-2 flex-wrap">
           <Button size="sm" variant="outline" onClick={load} disabled={loading} className="gap-1.5">{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}Tải lại</Button>
           {nonClean.length > 0 && (
-            <Button size="sm" variant="outline" onClick={excludeNonClean} disabled={excluding} className="gap-1.5 text-rose-600 border-rose-200 hover:bg-rose-50" title="Loại domain Wayback flagged/no-snap khỏi danh sách">
+            <Button size="sm" variant="outline" onClick={excludeNonClean} disabled={excluding} className="gap-1.5 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-800 hover:bg-rose-50" title="Loại domain Wayback flagged/no-snap khỏi danh sách">
               {excluding ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}Loại flagged/no-snap ({nonClean.length})
             </Button>
           )}
           {uncheckedCount > 0 && (
-            <Button size="sm" variant="outline" onClick={processUnchecked} disabled={processing} className="gap-1.5 text-blue-600 border-blue-200 hover:bg-blue-50" title="Chưa check Wayback → check Gname → available thì gửi Wayback (không chấm rating)">
+            <Button size="sm" variant="outline" onClick={processUnchecked} disabled={processing} className="gap-1.5 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-800 hover:bg-blue-50" title="Chưa check Wayback → check Gname → available thì gửi Wayback (không chấm rating)">
               {processing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}Chạy lại chưa check ({uncheckedCount})
             </Button>
           )}

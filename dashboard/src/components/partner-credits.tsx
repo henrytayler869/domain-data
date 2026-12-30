@@ -17,7 +17,7 @@ const LOW_USD = 5; // còn dưới $5 → tô vàng
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
 const remainingOf = (a: ApifyCredit) => (a.usageUsd != null && a.limitUsd != null ? Math.max(0, a.limitUsd - a.usageUsd) : null);
-const tone = (left: number | null) => (left == null ? "" : left <= 0 ? "text-red-600" : left < LOW_USD ? "text-amber-600" : "text-emerald-700");
+const tone = (left: number | null) => (left == null ? "" : left <= 0 ? "text-red-600 dark:text-red-400" : left < LOW_USD ? "text-amber-600 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-300");
 
 function Card({ title, value, valueClass, sub, href }: { title: string; value: string; valueClass?: string; sub?: React.ReactNode; href: string }) {
   return (
@@ -74,7 +74,7 @@ export function PartnerCreditCards() {
           title="Apify"
           href="https://console.apify.com/billing"
           value={!data ? "…" : activeLeft != null ? `${usd(activeLeft)} còn` : "Lỗi"}
-          valueClass={data && activeLeft == null ? "text-red-600" : tone(activeLeft)}
+          valueClass={data && activeLeft == null ? "text-red-600 dark:text-red-400" : tone(activeLeft)}
           sub={data && !active ? data.apify.error : active?.error ?? (active && (
             <>
               {active.label}{active.usageUsd != null && active.limitUsd != null ? ` · đã dùng ${usd(active.usageUsd)}/${usd(active.limitUsd)}` : ""}
@@ -86,7 +86,7 @@ export function PartnerCreditCards() {
           title="DataforSEO"
           href="https://app.dataforseo.com/"
           value={!dfs ? "…" : dfs.balanceUsd != null ? `${usd(dfs.balanceUsd)} còn` : "Lỗi"}
-          valueClass={dfs && dfs.balanceUsd == null ? "text-red-600" : tone(dfs?.balanceUsd ?? null)}
+          valueClass={dfs && dfs.balanceUsd == null ? "text-red-600 dark:text-red-400" : tone(dfs?.balanceUsd ?? null)}
           sub={dfs?.error ?? undefined}
         />
       </div>

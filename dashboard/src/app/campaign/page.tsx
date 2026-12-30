@@ -17,9 +17,9 @@ interface Readiness {
 }
 
 const LEVEL_UI: Record<Level, { icon: typeof CheckCircle2; cls: string; text: string }> = {
-  ok: { icon: CheckCircle2, cls: "text-emerald-600", text: "Đủ" },
-  warn: { icon: AlertTriangle, cls: "text-amber-600", text: "Cần xem" },
-  bad: { icon: XCircle, cls: "text-rose-600", text: "Thiếu" },
+  ok: { icon: CheckCircle2, cls: "text-emerald-600 dark:text-emerald-400", text: "Đủ" },
+  warn: { icon: AlertTriangle, cls: "text-amber-600 dark:text-amber-400", text: "Cần xem" },
+  bad: { icon: XCircle, cls: "text-rose-600 dark:text-rose-400", text: "Thiếu" },
 };
 const usd = (v: number) => `$${v.toLocaleString("en-US", { maximumFractionDigits: v < 10 ? 2 : 0 })}`;
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -97,7 +97,7 @@ export default function CampaignPage() {
           <Button variant="outline" onClick={() => load(true)} disabled={loading} className="gap-2">Làm mới số dư</Button>
           {data && <span className="text-xs text-muted-foreground ml-auto">Cập nhật {new Date(data.at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</span>}
         </div>
-        {err && <p className="text-sm text-rose-600">{err}</p>}
+        {err && <p className="text-sm text-rose-600 dark:text-rose-400">{err}</p>}
         {data && (
           <>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
@@ -125,7 +125,7 @@ export default function CampaignPage() {
         <div className="rounded-xl border bg-card overflow-x-auto">
           <div className="px-4 py-3 border-b flex items-center gap-2">
             <p className="text-sm font-medium">Công cụ cần tiền</p>
-            {bad > 0 ? <span className="text-xs text-rose-600">· {bad} mục thiếu — xử lý trước khi chạy</span> : <span className="text-xs text-emerald-600">· sẵn sàng</span>}
+            {bad > 0 ? <span className="text-xs text-rose-600 dark:text-rose-400">· {bad} mục thiếu — xử lý trước khi chạy</span> : <span className="text-xs text-emerald-600 dark:text-emerald-400">· sẵn sàng</span>}
           </div>
           <table className="w-full text-sm">
             <thead className="text-xs text-muted-foreground"><tr className="border-b">
@@ -170,7 +170,7 @@ export default function CampaignPage() {
           <div><Button size="sm" onClick={() => saveOps({ vpsExpiresAt: vpsDate || null }, "Đã lưu hạn VPS")} disabled={busy} className="gap-1.5"><Save className="h-3.5 w-3.5" />Lưu</Button></div>
         </div>
       </div>
-      {opsMsg && <p className={cn("text-sm", opsMsg.ok ? "text-emerald-600" : "text-rose-600")}>{opsMsg.text}</p>}
+      {opsMsg && <p className={cn("text-sm", opsMsg.ok ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>{opsMsg.text}</p>}
 
       {/* Các bước */}
       <div className="rounded-xl border bg-card p-4 text-sm flex flex-col gap-1.5">

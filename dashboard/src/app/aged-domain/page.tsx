@@ -606,7 +606,7 @@ export default function AgedDomainPage() {
                 onChange={(e) => { const f = e.target.files?.[0]; if (f) importEvalCsv(f); e.target.value = ""; }}
               />
               <span className={cn(
-                "inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-emerald-400/60 text-emerald-700 dark:hover:bg-emerald-950 hover:bg-emerald-50 px-2.5 h-9 text-xs font-medium",
+                "inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-emerald-400/60 text-emerald-700 dark:text-emerald-300 dark:hover:bg-emerald-950 hover:bg-emerald-50 px-2.5 h-9 text-xs font-medium",
                 importingEval && "opacity-60 pointer-events-none",
               )}>
                 {importingEval ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
@@ -650,7 +650,7 @@ export default function AgedDomainPage() {
                 <Button
                   size="sm"
                   variant="outline"
-                  className="gap-1.5 border-emerald-400/60 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950"
+                  className="gap-1.5 border-emerald-400/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950"
                   onClick={openPurchaseForm}
                   title="Ghi nhận đã mua (nhập giá tay) → lưu Kho Domain, KHÔNG gọi Gname"
                 >
@@ -660,7 +660,7 @@ export default function AgedDomainPage() {
                 <Button
                   size="sm"
                   variant="outline"
-                  className="gap-1.5 border-rose-300 text-rose-600 hover:bg-rose-50 dark:border-rose-900 dark:hover:bg-rose-950/30"
+                  className="gap-1.5 border-rose-300 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:border-rose-900 dark:hover:bg-rose-950/30"
                   onClick={excludeLookup}
                   disabled={excludingLookup}
                 >
@@ -865,7 +865,7 @@ export default function AgedDomainPage() {
               <Button
                 size="sm"
                 variant="outline"
-                className="gap-1.5 text-purple-700 border-purple-400/60 hover:bg-purple-50 dark:hover:bg-purple-950"
+                className="gap-1.5 text-purple-700 dark:text-purple-300 border-purple-400/60 hover:bg-purple-50 dark:hover:bg-purple-950"
                 disabled={backfilling}
                 onClick={async () => {
                   setBackfilling(true);

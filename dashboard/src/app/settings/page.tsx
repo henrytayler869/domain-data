@@ -431,7 +431,7 @@ export default function SettingsPage() {
           </div>
           {saved && (
             <span className={cn("ml-auto inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border",
-              saved.hasOpenaiKey ? "text-emerald-600 bg-emerald-50 border-emerald-200" : "text-amber-600 bg-amber-50 border-amber-200")}>
+              saved.hasOpenaiKey ? "text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800" : "text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800")}>
               <span className={cn("w-1.5 h-1.5 rounded-full inline-block", saved.hasOpenaiKey ? "bg-emerald-500" : "bg-amber-500")} />
               {saved.hasOpenaiKey ? "Đã cấu hình" : "Chưa cấu hình"}
             </span>
@@ -457,7 +457,7 @@ export default function SettingsPage() {
             )}
             <p className="text-xs text-muted-foreground mt-1.5">Lấy tại <a className="text-primary underline" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">platform.openai.com</a>. Chỉ lưu server-side, không trả lại client.</p>
           </div>
-          {openaiStatus === "ok" && <div className="flex items-center gap-2 text-sm text-emerald-600"><CheckCircle2 className="h-4 w-4" />Đã lưu</div>}
+          {openaiStatus === "ok" && <div className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400"><CheckCircle2 className="h-4 w-4" />Đã lưu</div>}
           {openaiStatus === "error" && <div className="flex items-center gap-2 text-sm text-destructive"><XCircle className="h-4 w-4" />Lưu lỗi</div>}
           <Button onClick={saveOpenai} disabled={savingOpenai || !openaiKey.trim()} className="gap-2">
             {savingOpenai ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}Lưu
@@ -479,7 +479,7 @@ export default function SettingsPage() {
             const n = [saved.hasAhrefs1, saved.hasAhrefs2, saved.hasAhrefs3].filter(Boolean).length;
             return (
               <span className={cn("ml-auto inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border",
-                n > 0 ? "text-emerald-600 bg-emerald-50 border-emerald-200" : "text-amber-600 bg-amber-50 border-amber-200")}>
+                n > 0 ? "text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800" : "text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800")}>
                 <span className={cn("w-1.5 h-1.5 rounded-full inline-block", n > 0 ? "bg-emerald-500" : "bg-amber-500")} />
                 {n > 0 ? `${n} token` : "Chưa cấu hình"}
               </span>
@@ -509,7 +509,7 @@ export default function SettingsPage() {
             <input type="checkbox" checked={showAhrefs} onChange={(e) => setShowAhrefs(e.target.checked)} /> Hiện token
           </label>
           <p className="text-xs text-muted-foreground">Endpoint <code className="bg-muted px-1 rounded">api.ahrefs.com/mcp/mcp</code>, gửi <code className="bg-muted px-1 rounded">Authorization: Bearer &lt;token&gt;</code>. Chỉ lưu server-side.</p>
-          {ahrefsStatus === "ok" && <div className="flex items-center gap-2 text-sm text-emerald-600"><CheckCircle2 className="h-4 w-4" />Đã lưu</div>}
+          {ahrefsStatus === "ok" && <div className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400"><CheckCircle2 className="h-4 w-4" />Đã lưu</div>}
           {ahrefsStatus === "error" && <div className="flex items-center gap-2 text-sm text-destructive"><XCircle className="h-4 w-4" />Lưu lỗi</div>}
           <Button onClick={saveAhrefs} disabled={savingAhrefs || (!ahrefs1.trim() && !ahrefs2.trim() && !ahrefs3.trim())} className="gap-2">
             {savingAhrefs ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}Lưu

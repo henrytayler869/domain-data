@@ -915,20 +915,20 @@ export default function DomainPickerPage() {
   const rdapBadge = (d: string) => {
     const st = rdap[d]?.status;
     if (!st) return <span className="text-muted-foreground text-xs">…</span>;
-    if (st === "available") return <span className="text-emerald-700 font-bold text-xs">🟢 MUA ĐƯỢC</span>;
-    if (st === "premium") return <span className="text-purple-600 text-xs" title="Domain premium — Gname không cho tự mua giá thường">⭐ Premium</span>;
-    if (st === "backorder") return <span className="text-amber-600 font-bold text-xs" title="Đang rớt — backorder qua Gname Channel 2 ($26, deposit $3 hoàn lại nếu không bắt được)">🟠 BACKORDER{rdap[d]?.dropEta ? ` · ${rdap[d]?.dropEta}` : ""}</span>;
+    if (st === "available") return <span className="text-emerald-700 dark:text-emerald-300 font-bold text-xs">🟢 MUA ĐƯỢC</span>;
+    if (st === "premium") return <span className="text-purple-600 dark:text-purple-400 text-xs" title="Domain premium — Gname không cho tự mua giá thường">⭐ Premium</span>;
+    if (st === "backorder") return <span className="text-amber-600 dark:text-amber-400 font-bold text-xs" title="Đang rớt — backorder qua Gname Channel 2 ($26, deposit $3 hoàn lại nếu không bắt được)">🟠 BACKORDER{rdap[d]?.dropEta ? ` · ${rdap[d]?.dropEta}` : ""}</span>;
     if (st === "registered") return <span className="text-muted-foreground text-xs" title="Đã có chủ / reserved — không mua được">⚪ đã đăng ký</span>;
     return <span className="text-orange-500 text-xs" title="Gname check lỗi (IP chưa whitelist / rate-limit / mạng) — bấm 'Làm lại' để thử lại.">⚠️ Gname lỗi</span>;
   };
   const wbBadge = (d: string) => {
     if (!gated.includes(d)) return <span className="text-muted-foreground text-xs">— loại</span>;
-    if (inFlightWb.has(d)) return <span className="text-blue-600 text-xs inline-flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" />chạy</span>;
+    if (inFlightWb.has(d)) return <span className="text-blue-600 dark:text-blue-400 text-xs inline-flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" />chạy</span>;
     const wb = wbByDomain.get(d);
     if (!wb) return <span className="text-muted-foreground text-xs">—</span>;
-    if (wb.hasBetting || wb.hasAdult) return <span className="text-rose-600 text-xs">🚨 flagged</span>;
-    if ((wb.snapshotCount ?? 0) === 0) return <span className="text-amber-600 text-xs">no snap</span>;
-    return <span className="text-emerald-600 text-xs font-medium">✓ clean</span>;
+    if (wb.hasBetting || wb.hasAdult) return <span className="text-rose-600 dark:text-rose-400 text-xs">🚨 flagged</span>;
+    if ((wb.snapshotCount ?? 0) === 0) return <span className="text-amber-600 dark:text-amber-400 text-xs">no snap</span>;
+    return <span className="text-emerald-600 dark:text-emerald-400 text-xs font-medium">✓ clean</span>;
   };
 
   const copyClean = useCallback(async () => {
@@ -952,7 +952,7 @@ export default function DomainPickerPage() {
           return (
             <React.Fragment key={s.id}>
               <div className={cn("flex items-center gap-2 px-3 py-1.5 rounded-md text-sm",
-                s.id === step ? "bg-foreground text-background font-medium" : done.has(s.id) ? "text-emerald-700" : "text-muted-foreground")}>
+                s.id === step ? "bg-foreground text-background font-medium" : done.has(s.id) ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground")}>
                 <span className={cn("h-5 w-5 rounded-full grid place-items-center text-xs border",
                   s.id === step ? "border-background" : done.has(s.id) ? "bg-emerald-600 text-white border-emerald-600" : "border-current")}>
                   {active ? <Loader2 className="h-3 w-3 animate-spin" /> : done.has(s.id) ? "✓" : s.id}
@@ -966,7 +966,7 @@ export default function DomainPickerPage() {
         <Button size="sm" variant="ghost" onClick={resumeFromDb} disabled={resuming} className="ml-auto gap-1.5 text-xs" title="Hiện lại domain mua được + clean gần đây từ DB (khi tab bị đóng/reload giữa chừng)">
           {resuming ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}Khôi phục từ DB
         </Button>
-        <Button size="sm" variant="ghost" onClick={() => setWatchlistOpen((v) => !v)} className={cn("gap-1.5 text-xs", watchlistOpen && "bg-violet-100 dark:bg-violet-950/40 text-violet-700")} title="Danh sách domain để xem xét mua sau">
+        <Button size="sm" variant="ghost" onClick={() => setWatchlistOpen((v) => !v)} className={cn("gap-1.5 text-xs", watchlistOpen && "bg-violet-100 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300")} title="Danh sách domain để xem xét mua sau">
           <Eye className="h-3.5 w-3.5" />Watchlist{watchlist.length > 0 ? ` (${watchlist.length})` : ""}
         </Button>
         <Button size="sm" variant="ghost" onClick={reset} className="gap-1.5 text-xs"><RotateCcw className="h-3.5 w-3.5" />Làm lại</Button>
@@ -977,7 +977,7 @@ export default function DomainPickerPage() {
         <div className="rounded-xl border bg-card p-4 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2">
-              <Eye className="h-4 w-4 text-violet-600" />
+              <Eye className="h-4 w-4 text-violet-600 dark:text-violet-400" />
               <span className="text-sm font-medium">Watchlist — xem xét mua sau</span>
               <span className="text-xs text-muted-foreground">({watchlist.length} domain)</span>
             </div>
@@ -1001,14 +1001,14 @@ export default function DomainPickerPage() {
                   {watchlist.map((w) => (
                     <tr key={w.domain} className="border-b last:border-0 hover:bg-muted/30">
                       <td className="px-3 py-1.5 font-medium"><a href={`https://${w.domain}`} target="_blank" rel="noreferrer" className="hover:underline">{w.domain}</a></td>
-                      <td className="px-3 py-1.5 text-xs">{(w.rating ?? "").includes("TỐT") ? <span className="text-emerald-700 font-medium">✅ TỐT</span> : (w.rating ?? "").includes("TRUNG BÌNH") ? <span className="text-amber-600">⚠️ TB</span> : <span className="text-muted-foreground">{w.rating ?? "—"}</span>}</td>
+                      <td className="px-3 py-1.5 text-xs">{(w.rating ?? "").includes("TỐT") ? <span className="text-emerald-700 dark:text-emerald-300 font-medium">✅ TỐT</span> : (w.rating ?? "").includes("TRUNG BÌNH") ? <span className="text-amber-600 dark:text-amber-400">⚠️ TB</span> : <span className="text-muted-foreground">{w.rating ?? "—"}</span>}</td>
                       <td className="px-3 py-1.5 text-xs max-w-[180px] truncate" title={w.category ?? ""}>{w.category ?? "—"}</td>
                       <td className="px-3 py-1.5 text-xs text-muted-foreground max-w-[300px] truncate" title={w.detail ?? ""}>{w.detail ?? "—"}</td>
                       <td className="px-3 py-1.5 text-xs text-muted-foreground whitespace-nowrap">{new Date(w.addedAt).toLocaleDateString()}</td>
                       <td className="px-3 py-1.5">
                         <div className="flex items-center gap-1">
-                          <Button size="sm" variant="ghost" disabled={wlBusy} onClick={() => buyFromWatchlist([w])} className="h-7 gap-1 text-xs text-emerald-700" title="Mua thật qua Gname"><ShoppingCart className="h-3.5 w-3.5" />Mua</Button>
-                          <Button size="sm" variant="ghost" disabled={wlBusy} onClick={() => removeFromWatchlist([w.domain])} className="h-7 w-7 p-0 text-rose-600" title="Bỏ khỏi watchlist"><Trash2 className="h-3.5 w-3.5" /></Button>
+                          <Button size="sm" variant="ghost" disabled={wlBusy} onClick={() => buyFromWatchlist([w])} className="h-7 gap-1 text-xs text-emerald-700 dark:text-emerald-300" title="Mua thật qua Gname"><ShoppingCart className="h-3.5 w-3.5" />Mua</Button>
+                          <Button size="sm" variant="ghost" disabled={wlBusy} onClick={() => removeFromWatchlist([w.domain])} className="h-7 w-7 p-0 text-rose-600 dark:text-rose-400" title="Bỏ khỏi watchlist"><Trash2 className="h-3.5 w-3.5" /></Button>
                         </div>
                       </td>
                     </tr>
@@ -1043,13 +1043,13 @@ export default function DomainPickerPage() {
         <div className="rounded-xl border bg-card p-4 flex flex-col gap-3">
           <div className="flex items-center gap-2 flex-wrap">
             <p className="text-sm font-medium">Pipeline nền</p>
-            <span className={cn("text-xs inline-flex items-center gap-1", bg.healthy ? "text-emerald-600" : "text-rose-600")}>
+            <span className={cn("text-xs inline-flex items-center gap-1", bg.healthy ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
               {/* Chấm tĩnh: đây là nhịp tim cron, KHÔNG phải việc đang xử lý dở */}
               <span className={cn("h-2 w-2 rounded-full inline-block", bg.healthy ? "bg-emerald-500" : "bg-rose-500")} />
               {bg.healthy ? "Cron hoạt động" : "Cron đã dừng"} · tick gần nhất {bg.ageMin ?? "?"} phút trước (mỗi 20 phút)
             </span>
             {bgBuyable != null && bgBuyable > 0 && (
-              <Button size="sm" variant="outline" onClick={resumeFromDb} disabled={resuming} className="ml-auto gap-1.5 h-7 text-emerald-700 border-emerald-300 hover:bg-emerald-50">
+              <Button size="sm" variant="outline" onClick={resumeFromDb} disabled={resuming} className="ml-auto gap-1.5 h-7 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40">
                 {resuming ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Eye className="h-3.5 w-3.5" />}Xem {bgBuyable} domain đáng mua
               </Button>
             )}
@@ -1057,11 +1057,11 @@ export default function DomainPickerPage() {
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             {/* Số "xong trong 1 giờ" nhảy liên tục; số "chờ" là hàng đợi (vào ≈ ra nên gần như đứng yên). */}
             {([
-              ["Wayback đang chạy", bg.last.waybackActive ?? bg.last.waybackDispatched, "text-blue-600", null],
-              ["Wayback xong (1 giờ)", bg.lastHour?.wayback ?? null, "text-sky-600", `chờ ${bg.backlog.wayback.toLocaleString()}`],
-              ["Check Gname (1 giờ)", bg.lastHour?.gname ?? null, "text-amber-600", `chờ ${bg.backlog.gname.toLocaleString()}`],
-              ["Chấm rating (1 giờ)", bg.lastHour?.rated ?? null, "text-violet-600", `chờ ${bg.backlog.rating.toLocaleString()}`],
-              ["Đáng mua (72h)", bgBuyable ?? 0, "text-emerald-600", null],
+              ["Wayback đang chạy", bg.last.waybackActive ?? bg.last.waybackDispatched, "text-blue-600 dark:text-blue-400", null],
+              ["Wayback xong (1 giờ)", bg.lastHour?.wayback ?? null, "text-sky-600 dark:text-sky-400", `chờ ${bg.backlog.wayback.toLocaleString()}`],
+              ["Check Gname (1 giờ)", bg.lastHour?.gname ?? null, "text-amber-600 dark:text-amber-400", `chờ ${bg.backlog.gname.toLocaleString()}`],
+              ["Chấm rating (1 giờ)", bg.lastHour?.rated ?? null, "text-violet-600 dark:text-violet-400", `chờ ${bg.backlog.rating.toLocaleString()}`],
+              ["Đáng mua (72h)", bgBuyable ?? 0, "text-emerald-600 dark:text-emerald-400", null],
             ] as const).map(([l, v, c, sub]) => (
               <div key={l} className="rounded-lg border px-3 py-2">
                 <p className="text-[11px] text-muted-foreground uppercase">{l}</p>
@@ -1079,16 +1079,16 @@ export default function DomainPickerPage() {
         <div className="rounded-xl border bg-card p-4 flex flex-col gap-3">
           <div className="flex items-center gap-2">
             <p className="text-sm font-medium">Tiến trình pipeline</p>
-            {running && <span className="text-xs text-blue-600 inline-flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" />đang chạy…</span>}
-            {dfsPending > 0 && webhookStatus !== "error" && <span className="text-xs text-violet-600 inline-flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" />Đang chờ {dfsPending} kết quả rating…</span>}
+            {running && <span className="text-xs text-blue-600 dark:text-blue-400 inline-flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" />đang chạy…</span>}
+            {dfsPending > 0 && webhookStatus !== "error" && <span className="text-xs text-violet-600 dark:text-violet-400 inline-flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" />Đang chờ {dfsPending} kết quả rating…</span>}
           </div>
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
             <Stat l="Nhập" v={raw.length} />
-            <Stat l="Đã xử lý (loại)" v={b2.bought.length + b2.flagged.length + b2.nosnap.length + b2.checked.length} c="text-rose-600" />
-            <Stat l="✨ Mới" v={afterExclude.length} c="text-emerald-600" />
-            <Stat l={`≤$${MAX_PRICE} (Wayback)`} v={gated.length} c="text-sky-600" />
-            <Stat l="✓ Clean" v={wbStats.clean} c="text-emerald-600" />
-            <Stat l="Gửi DFS" v={webhookStatus === "ok" ? cleanDomains.length : 0} c="text-violet-600" />
+            <Stat l="Đã xử lý (loại)" v={b2.bought.length + b2.flagged.length + b2.nosnap.length + b2.checked.length} c="text-rose-600 dark:text-rose-400" />
+            <Stat l="✨ Mới" v={afterExclude.length} c="text-emerald-600 dark:text-emerald-400" />
+            <Stat l={`≤$${MAX_PRICE} (Wayback)`} v={gated.length} c="text-sky-600 dark:text-sky-400" />
+            <Stat l="✓ Clean" v={wbStats.clean} c="text-emerald-600 dark:text-emerald-400" />
+            <Stat l="Gửi DFS" v={webhookStatus === "ok" ? cleanDomains.length : 0} c="text-violet-600 dark:text-violet-400" />
           </div>
           <p className="text-[11px] text-muted-foreground">Loại B2: đã mua {b2.bought.length} · flagged {b2.flagged.length} · no-snap {b2.nosnap.length} · đã check {b2.checked.length}. Gate ≤${MAX_PRICE}: 🟢 {gateSplit.avail} available + 🟠 {gateSplit.boUsed}/{gateSplit.boTotal} backorder (cap {BACKORDER_CAP}/lần). Wayback: flagged {wbStats.flagged} · no-snap {wbStats.nosnap} · đang chạy {wbStats.pending}.</p>
 
@@ -1098,15 +1098,15 @@ export default function DomainPickerPage() {
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2 text-xs">
                   {gateProgress.checked < gateProgress.total
-                    ? <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
-                    : <span className="text-emerald-600">✓</span>}
+                    ? <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600 dark:text-blue-400" />
+                    : <span className="text-emerald-600 dark:text-emerald-400">✓</span>}
                   <span className="font-medium">Gate Gname: đã check {gateProgress.checked.toLocaleString()}/{gateProgress.total.toLocaleString()}</span>
                   <span className="text-muted-foreground">
                     · 🟢 {gateProgress.available} available · 🟠 {gateProgress.backorder} backorder · ⚪ {gateProgress.registered.toLocaleString()} đã đăng ký · ⚠️ {gateProgress.errored} lỗi{gateProgress.cached > 0 ? ` · ♻️ ${gateProgress.cached.toLocaleString()} cache` : ""}
                   </span>
                 </div>
                 {gateErrors.length > 0 && !running && (
-                  <Button size="sm" variant="outline" onClick={retryGateErrors} className="gap-1.5 h-7 text-amber-700 border-amber-300 hover:bg-amber-50">
+                  <Button size="sm" variant="outline" onClick={retryGateErrors} className="gap-1.5 h-7 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-800 hover:bg-amber-50 dark:hover:bg-amber-950/40">
                     <RotateCcw className="h-3.5 w-3.5" />Chạy lại {gateErrors.length} domain lỗi
                   </Button>
                 )}
@@ -1120,9 +1120,9 @@ export default function DomainPickerPage() {
           {step === 5 && (
             <div className="rounded-lg border bg-muted/30 p-3 flex flex-col gap-2">
               <div className="flex items-center gap-2 text-sm">
-                {webhookStatus === "sending" && <><Loader2 className="h-4 w-4 animate-spin text-blue-600" />Đang chấm rating {cleanDomains.length} domain Clean…</>}
-                {webhookStatus === "ok" && <span className="text-emerald-700 font-medium">✅ {webhookMsg}</span>}
-                {webhookStatus === "error" && <span className="text-rose-600">⚠️ Chấm rating lỗi: {webhookMsg}. Kiểm tra OpenAI key + Ahrefs/DataForSEO trong Cài đặt, hoặc Copy thủ công.</span>}
+                {webhookStatus === "sending" && <><Loader2 className="h-4 w-4 animate-spin text-blue-600 dark:text-blue-400" />Đang chấm rating {cleanDomains.length} domain Clean…</>}
+                {webhookStatus === "ok" && <span className="text-emerald-700 dark:text-emerald-300 font-medium">✅ {webhookMsg}</span>}
+                {webhookStatus === "error" && <span className="text-rose-600 dark:text-rose-400">⚠️ Chấm rating lỗi: {webhookMsg}. Kiểm tra OpenAI key + Ahrefs/DataForSEO trong Cài đặt, hoặc Copy thủ công.</span>}
                 {webhookStatus === "idle" && <span className="text-muted-foreground">Không có domain Clean.</span>}
               </div>
               {cleanDomains.length > 0 && (
@@ -1150,14 +1150,14 @@ export default function DomainPickerPage() {
               {loadingRatings ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}Lấy lại
             </Button>
             {raw.length > 0 && (
-              <Button size="sm" variant="outline" onClick={() => uncheckDomains(raw)} className="gap-1.5 h-8 text-rose-600 border-rose-200 hover:bg-rose-50" title="Xóa rating/ref của cả batch này để chạy lại (khi dev)">
+              <Button size="sm" variant="outline" onClick={() => uncheckDomains(raw)} className="gap-1.5 h-8 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-800 hover:bg-rose-50 dark:hover:bg-rose-950/40" title="Xóa rating/ref của cả batch này để chạy lại (khi dev)">
                 <RotateCcw className="h-3.5 w-3.5" />Bỏ đánh dấu đã check
               </Button>
             )}
           </div>
           <p className="text-[11px] text-muted-foreground">Rating chấm ngay trong webapp (tối đa 40 domain/lần); phần dư được điều phối tự lành chấm nền mỗi ~20 phút → Bước 6 <b>tự lấy (poll 15s)</b>. Hoặc Upload file kết quả thủ công.</p>
 
-          {buyNote && <div className={cn("rounded-md px-3 py-2 text-sm border", buyNote.ok ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-rose-50 text-rose-700 border-rose-300")}>{buyNote.msg}</div>}
+          {buyNote && <div className={cn("rounded-md px-3 py-2 text-sm border", buyNote.ok ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800" : "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-800")}>{buyNote.msg}</div>}
 
           {buyList.length === 0 ? (
             <div className="py-4 text-center text-sm flex items-center justify-center gap-2">
@@ -1165,12 +1165,12 @@ export default function DomainPickerPage() {
                 <span className="text-muted-foreground">Chưa có domain — chạy pipeline hoặc upload file kết quả.</span>
               ) : cleanDomains.some((d) => !(d in ratings)) ? (
                 pollExhausted ? (
-                  <span className="text-rose-600">{`Hết thời gian chờ — còn ${cleanDomains.filter((d) => !(d in ratings)).length}/${cleanDomains.length} domain chưa có kết quả. Phần dư đang được chấm nền (mỗi ~20 phút) — bấm "Lấy lại" sau.`}</span>
+                  <span className="text-rose-600 dark:text-rose-400">{`Hết thời gian chờ — còn ${cleanDomains.filter((d) => !(d in ratings)).length}/${cleanDomains.length} domain chưa có kết quả. Phần dư đang được chấm nền (mỗi ~20 phút) — bấm "Lấy lại" sau.`}</span>
                 ) : (
-                  <><Loader2 className="h-4 w-4 animate-spin text-blue-600" /><span className="text-muted-foreground">{`Đang chờ kết quả rating: còn ${cleanDomains.filter((d) => !(d in ratings)).length}/${cleanDomains.length} domain (tự cập nhật mỗi 15s)…`}</span></>
+                  <><Loader2 className="h-4 w-4 animate-spin text-blue-600 dark:text-blue-400" /><span className="text-muted-foreground">{`Đang chờ kết quả rating: còn ${cleanDomains.filter((d) => !(d in ratings)).length}/${cleanDomains.length} domain (tự cập nhật mỗi 15s)…`}</span></>
                 )
               ) : (
-                <span className="text-amber-600">Đã nhận kết quả tất cả {cleanDomains.length} domain — <b>0 domain đáng mua</b> (đều Rủi Ro / không đạt Tốt+Trung bình).</span>
+                <span className="text-amber-600 dark:text-amber-400">Đã nhận kết quả tất cả {cleanDomains.length} domain — <b>0 domain đáng mua</b> (đều Rủi Ro / không đạt Tốt+Trung bình).</span>
               )}
             </div>
           ) : (
@@ -1234,10 +1234,10 @@ export default function DomainPickerPage() {
                       <Button size="sm" disabled={buying || boSel.length === 0} onClick={() => buyDomains(boSel)} className="gap-1.5 bg-amber-500 hover:bg-amber-600 text-white">
                         {buying ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShoppingCart className="h-4 w-4" />}🟠 Backorder ({boSel.length})
                       </Button>
-                      <Button size="sm" variant="outline" disabled={wlBusy || sel.length === 0} onClick={() => addToWatchlist(sel)} className="gap-1.5 text-violet-700 border-violet-200 hover:bg-violet-50" title="Lưu các domain đã chọn để xem xét mua sau">
+                      <Button size="sm" variant="outline" disabled={wlBusy || sel.length === 0} onClick={() => addToWatchlist(sel)} className="gap-1.5 text-violet-700 dark:text-violet-300 border-violet-200 dark:border-violet-800 hover:bg-violet-50 dark:hover:bg-violet-950/40" title="Lưu các domain đã chọn để xem xét mua sau">
                         {wlBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />}Watchlist ({sel.length})
                       </Button>
-                      <Button size="sm" variant="outline" disabled={buying || sel.length === 0} onClick={() => excludeDomains(sel)} className="gap-1.5 text-rose-600 border-rose-200 hover:bg-rose-50" title="Loại các domain đã chọn khỏi danh sách (không quay lại lần chạy sau)">
+                      <Button size="sm" variant="outline" disabled={buying || sel.length === 0} onClick={() => excludeDomains(sel)} className="gap-1.5 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-800 hover:bg-rose-50 dark:hover:bg-rose-950/40" title="Loại các domain đã chọn khỏi danh sách (không quay lại lần chạy sau)">
                         <Ban className="h-4 w-4" />Loại trừ ({sel.length})
                       </Button>
                     </div>
@@ -1254,9 +1254,9 @@ export default function DomainPickerPage() {
                       <tr key={d} className="border-b last:border-0 hover:bg-muted/30">
                         <td className="px-3 py-1.5"><input type="checkbox" checked={selectedBuy.has(d)} onChange={() => setSelectedBuy((p) => { const n = new Set(p); if (n.has(d)) n.delete(d); else n.add(d); return n; })} /></td>
                         <td className="px-3 py-1.5 font-medium"><a href={`https://${d}`} target="_blank" rel="noreferrer" className="hover:underline">{d}</a></td>
-                        <td className="px-3 py-1.5 text-xs text-right tabular-nums">{!(d in buyDr) ? <span className="text-muted-foreground">…</span> : buyDr[d] == null ? <span className="text-muted-foreground">—</span> : <span className={cn("font-medium", (buyDr[d] ?? 0) < 5 && "text-rose-600")}>{buyDr[d]}</span>}</td>
-                        <td className="px-3 py-1.5 text-xs whitespace-nowrap" title={[...(verdicts[d]?.reasons ?? []), ...(verdicts[d]?.notes ?? [])].join("\n") || undefined}>{!verdicts[d] ? <span className="text-muted-foreground">…</span> : verdicts[d].status === "clean" ? <span className="text-emerald-700">Sạch</span> : verdicts[d].status === "bad" ? <span className="text-rose-600 font-medium">Xấu</span> : <span className="text-amber-600 font-medium underline decoration-dotted cursor-help">Chưa rõ</span>}</td>
-                        <td className="px-3 py-1.5 text-xs">{(ratings[d] ?? "").includes("TỐT") ? <span className="text-emerald-700 font-medium">✅ TỐT</span> : <span className="text-amber-600">⚠️ TRUNG BÌNH</span>}</td>
+                        <td className="px-3 py-1.5 text-xs text-right tabular-nums">{!(d in buyDr) ? <span className="text-muted-foreground">…</span> : buyDr[d] == null ? <span className="text-muted-foreground">—</span> : <span className={cn("font-medium", (buyDr[d] ?? 0) < 5 && "text-rose-600 dark:text-rose-400")}>{buyDr[d]}</span>}</td>
+                        <td className="px-3 py-1.5 text-xs whitespace-nowrap" title={[...(verdicts[d]?.reasons ?? []), ...(verdicts[d]?.notes ?? [])].join("\n") || undefined}>{!verdicts[d] ? <span className="text-muted-foreground">…</span> : verdicts[d].status === "clean" ? <span className="text-emerald-700 dark:text-emerald-300">Sạch</span> : verdicts[d].status === "bad" ? <span className="text-rose-600 dark:text-rose-400 font-medium">Xấu</span> : <span className="text-amber-600 dark:text-amber-400 font-medium underline decoration-dotted cursor-help">Chưa rõ</span>}</td>
+                        <td className="px-3 py-1.5 text-xs">{(ratings[d] ?? "").includes("TỐT") ? <span className="text-emerald-700 dark:text-emerald-300 font-medium">✅ TỐT</span> : <span className="text-amber-600 dark:text-amber-400">⚠️ TRUNG BÌNH</span>}</td>
                         <td className="px-3 py-1.5 text-xs max-w-[180px] truncate" title={categories[d] ?? ""}>{categories[d] ?? "—"}</td>
                         <td className="px-3 py-1.5 text-xs text-muted-foreground max-w-[340px]" title={(cleanRefsByDomain.get(d) ?? []).map((r) => `${r.domain} (DR ${r.dr})`).join("; ")}>
                           <div className="flex items-center gap-1.5">
@@ -1272,7 +1272,7 @@ export default function DomainPickerPage() {
                   </tbody>
                 </table>
               </div>
-              <p className="text-[11px] text-amber-600">⚠️ &quot;Mua&quot; gọi Gname API thật: 🟢 available → đăng ký (trừ giá); 🟠 backorder → đặt đơn Channel 2 (đóng băng deposit $3, hoàn nếu không bắt được). Cần IP đã whitelist (VPS).</p>
+              <p className="text-[11px] text-amber-600 dark:text-amber-400">⚠️ &quot;Mua&quot; gọi Gname API thật: 🟢 available → đăng ký (trừ giá); 🟠 backorder → đặt đơn Channel 2 (đóng băng deposit $3, hoàn nếu không bắt được). Cần IP đã whitelist (VPS).</p>
             </>
           )}
         </div>
