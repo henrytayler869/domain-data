@@ -172,15 +172,19 @@ export async function readProfiles(domains: string[] | null, includeSold = false
     // Đã quét lại sau lần phân loại → phần suy ra không còn khớp, coi như chưa có.
     const fresh = !!p?.derived && sameTime(p.source_checked_at, w?.checkedAt);
     const derived = fresh ? p!.derived : null;
-    const purpose = v.status === "clean" && fresh ? p!.purpose! : decidePurpose(v.status, null, null);
     const group = p?.registration?.group ?? null;
+    const badGroup = !!group && /^(bad|porn)$/i.test(group);
+    const decided = v.status === "clean" && fresh ? p!.purpose! : decidePurpose(v.status, null, null);
+    // Người giữ tên đã xếp vào nhóm xấu trên Gname → không gợi ý dùng, dù máy quét ra sạch.
+    const purpose: Purpose = badGroup && decided.suggestion !== "none"
+      ? { ...decided, suggestion: "review", reasons: [`Đang ở nhóm "${group}" trên Gname`, ...decided.reasons] } : decided;
     const usedBy = group && /pbn/i.test(group) ? `PBN (nhóm Gname "${group}")` : null;
     const top = (refsOf.get(domain) ?? []).sort((a, b) => (b.domain_rating ?? 0) - (a.domain_rating ?? 0));
     const a = anchorOf.get(domain), rating = assessOf.get(domain), d = drOf.get(domain);
 
     const warnings: string[] = [];
     if (own && !own.soldAt && p?.registration_at && !p.registration) warnings.push("Không thấy trong tài khoản Gname nào");
-    if (group && /^(bad|porn)$/i.test(group)) warnings.push(`Đang ở nhóm "${group}" trên Gname`);
+    if (badGroup) warnings.push(`Đang ở nhóm "${group}" trên Gname`);
     if (derived?.topic_changed) warnings.push("Domain từng đổi chủ đề");
     if (scannerVersion(history) === "old") warnings.push("Kết quả từ máy quét cũ, cần quét lại trước khi dựng site");
     if (v.status === "clean") warnings.push(...v.notes);
